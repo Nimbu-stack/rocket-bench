@@ -3,7 +3,28 @@ const box=document.createElement('div'),hud=document.createElement('div'),btn=$(
 box.style.cssText='position:relative;height:420px;touch-action:none;border:1px solid var(--line);overflow:hidden';
 hud.style.cssText='position:absolute;top:6px;left:8px;right:8px;white-space:pre-line;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none';
 $('sky').replaceWith(box);box.append(hud);
-let renderer,scene,camera,rocket,flame,chute,trail,marks,t=0,last=0,id=0,theta=.5,phi=1.45,dist=14;
+let renderer,scene,camera,rocket,flame,chute,trail,marks,t=0,last=0,id=0,theta=.2,phi=1.45,dist=14;
+let axis,wind=3; // m/s, used by the animation only
+const openT=r=>r.burn+Number($('delay').value);
+const drift=(r,time)=>r.rec>0?wind*Math.max(0,Math.min(time,r.time)-openT(r)):0;
+const wrap=document.createElement('label'),cap=document.createElement('span'),inp=document.createElement('input');
+inp.type='number';inp.step='any';inp.inputMode='decimal';wrap.append(cap,inp);box.before(wrap);
+function label(text){
+  const cv=document.createElement('canvas');cv.width=192;cv.height=48;const c=cv.getContext('2d');
+  c.font='bold 30px sans-serif';c.textAlign='center';c.lineWidth=5;c.strokeText(text,96,34);c.fillStyle='#fff';c.fillText(text,96,34);
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),sizeAttenuation:false,depthTest:false}));
+  s.scale.set(.14,.035,1);return s;
+}
+function buildAxis(r,u){
+  drop(axis);axis=new THREE.Group();scene.add(axis);
+  const span=Math.max(50,drift(r,r.time))*u.d[0],p=10**Math.floor(Math.log10(span/4));
+  const step=[1,2,5,10].map(m=>m*p).find(v=>v>=span/4),n=Math.ceil(span/step),len=n*step/u.d[0];
+  mesh(new THREE.BoxGeometry(len,.4,.4),0xff5544,axis,true).position.set(len/2,.3,0);
+  for(let i=0;i<=n;i++){const x=i*step/u.d[0];
+    mesh(new THREE.BoxGeometry(.4,3,.4),0xff5544,axis,true).position.set(x,1.5,0);
+    const s=label(`${+(i*step).toFixed(1)} ${u.d[1]}`);s.position.set(x,4,0);axis.add(s)}
+  const name=label('X axis');name.position.set(len,8,0);axis.add(name);
+}
 const flies=r=>r.liftoff&&r.apogee>=2;
 const mesh=(g,color,parent,basic)=>{const m=new THREE.Mesh(g,new(basic?THREE.MeshBasicMaterial:THREE.MeshStandardMaterial)({color,side:THREE.DoubleSide}));parent.add(m);return m};
 function setup(){
@@ -30,7 +51,7 @@ function setup(){
   };
   return true;
 }
-function drop(o){if(!o)return;scene.remove(o);o.traverse(m=>{m.geometry?.dispose();m.material?.dispose()})}
+function drop(o){if(!o)return;scene.remove(o);o.traverse(m=>{if(!m.isSprite)m.geometry?.dispose();m.material?.map?.dispose();m.material?.dispose()})}
 function build(r){
   [rocket,chute,trail,marks].forEach(drop);
   const {s,L}=layout(),k=4/L;
@@ -54,8 +75,9 @@ function build(r){
     const v=[];for(let i=0;i<8;i++){const a=i*Math.PI/4;v.push(0,2,0,2*Math.cos(a),5,2*Math.sin(a))}
     chute.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(v,3)),new THREE.LineBasicMaterial()));
   }else mesh(new THREE.PlaneGeometry(.5,5),0xf08ab0,chute).position.y=4.5;
-  const path=[];for(let i=0;i<=400;i++){const x=r.rows[Math.floor(i/400*(r.rows.length-1))];path.push(0,Math.max(0,x.h),0)}
+  const path=[];for(let i=0;i<=400;i++){const x=r.rows[Math.floor(i/400*(r.rows.length-1))];path.push(drift(r,x.t),Math.max(0,x.h),0)}
   trail=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(path,3)),new THREE.LineBasicMaterial({color:0xdddddd}));scene.add(trail);
+  buildAxis(r,lastSim[1]);
   marks=new THREE.Group();scene.add(marks); // a ring every tenth of apogee shows speed
   for(let i=1;i<=10;i++){const m=mesh(new THREE.TorusGeometry(6,.08,6,48),i===10?0xffb547:0xbcd4ea,marks,true);m.rotation.x=Math.PI/2;m.position.y=r.apogee*i/10}
 }
@@ -63,15 +85,15 @@ function paint(){
   if(!renderer||!rocket)return;
   const [r,u]=lastSim,x=r.rows[Math.max(0,Math.min(r.rows.length-1,Math.floor(t/.005)))],done=t>=r.time-.01;
   const h=Math.max(0,x.h),open=r.rec>0&&t>=r.burn+Number($('delay').value);
-  rocket.position.y=h+2;rocket.rotation.z=!open&&x.v<0&&!done?Math.PI:0;
+  const dx=drift(r,t);rocket.position.set(dx,h+2,0);rocket.rotation.z=!open&&x.v<0&&!done?Math.PI:0;
   flame.visible=x.F>0;flame.scale.y=.7+Math.min(1,x.F/20)+.2*Math.sin(t*60);flame.position.y=-2-.8*flame.scale.y;
-  chute.visible=open&&!done;chute.position.y=h+2;
+  chute.visible=open&&!done;chute.position.set(dx,h+2,0);
   trail.geometry.setDrawRange(0,Math.min(401,Math.floor(t/r.time*400)+1));
   camera.position.set(Math.sin(phi)*Math.sin(theta),Math.cos(phi),Math.sin(phi)*Math.cos(theta)).multiplyScalar(dist).add(rocket.position);
-  camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(0,h+3,0);
+  camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(dx,h+3,0);
   renderer.render(scene,camera);
   const phase=done?'Landed':x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':'Falling';
-  hud.textContent=`${phase}   t ${t.toFixed(1)} s\nAltitude ${(h*u.d[0]).toFixed(0)} ${u.d[1]}   speed ${(Math.abs(x.v)*u.v[0]).toFixed(1)} ${u.v[1]}`+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
+  hud.textContent=`${phase}   t ${t.toFixed(1)} s\nAltitude ${(h*u.d[0]).toFixed(0)} ${u.d[1]}   vertical speed ${(Math.abs(x.v)*u.v[0]).toFixed(1)} ${u.v[1]}\nX distance ${(dx*u.d[0]).toFixed(0)} ${u.d[1]}`+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
 }
 function stop(){cancelAnimationFrame(id);id=0;btn.textContent='Launch'}
 function frame(now){
@@ -90,7 +112,8 @@ $('restart').onclick=()=>{stop();t=0;paint()};
 const base=graphs;
 addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
-  base(r,u);if(!r)return;stop();t=0;$('fly').hidden=false;
+  base(r,u);if(!r)return;stop();t=0;
+  cap.textContent=`Wind speed for animation (${u.v[1]})`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   if(!flies(r)){hud.textContent=`This design cannot fly on this motor.\nLiftoff mass: ${show(r.m0,'mass')} ${unit('mass')}.\nChoose a stronger motor or reduce mass.`;return}
@@ -98,4 +121,5 @@ graphs=(r,u)=>{
   renderer.setSize(box.clientWidth,420);camera.aspect=box.clientWidth/420;camera.updateProjectionMatrix();
   build(r);paint();
 };
+inp.oninput=()=>{const v=inp.value/lastSim[1].v[0];if(!(v>=0&&v<=15)){toast('Wind must be 0 to 15 m/s (49 ft/s)');return}wind=v;stop();t=0;if(renderer&&flies(lastSim[0])){build(lastSim[0]);paint()}};
 })();
