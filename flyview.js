@@ -6,7 +6,7 @@ $('sky').replaceWith(box);box.append(hud);
 let renderer,scene,camera,rocket,flame,chute,trail,marks,t=0,last=0,id=0,theta=.2,phi=1.45,dist=14;
 let axis,wind=3; // m/s, used by the animation only
 const openT=r=>r.burn+Number($('delay').value);
-let P,angle=0,dir=270,cutT=Infinity,boom=[],arrow; // degrees; wind comes FROM dir
+let P,angle=0,dir=270,cutT=Infinity,cmds=[],boom=[],arrow; // degrees; wind comes FROM dir
 function path(r){ // simplified 3D flight: x east, h up, z south
   const M=MOTORS[$('motor').value],A=Math.PI*r.D**2/4,cd=Number($('cd').value),rail=r.rail==null?0:Number($('rail').value)/(imperial?3.28084:1);
   const cg=(r.cg0+r.cg1)/2,s=r.cp==null?-r.D:r.cp-cg,cn=r.cn||2;
@@ -15,9 +15,10 @@ function path(r){ // simplified 3D flight: x east, h up, z south
   const b=dir*Math.PI/180,dx=-Math.sin(b),dz=Math.cos(b),Wx=wind*dx,Wz=wind*dz,a=angle*Math.PI/180;
   const u=[Math.sin(a)*dx,Math.cos(a),Math.sin(a)*dz],p=[0,0,0],v=[0,0,0],W=[Wx,0,Wz];let om=[0,0,0],t=0,free=false;
   const dt=.002,rows=[],cross=(q,w)=>[q[1]*w[2]-q[2]*w[1],q[2]*w[0]-q[0]*w[2],q[0]*w[1]-q[1]*w[0]];
-  let ctl=[0,0,0],defl=0;
+  let ctl=[0,0,0],defl=0,ci=0,cmd=[0,0,0];
   const row=F=>rows.push({ctl:[...ctl],defl,t,F,x:p[0],h:Math.max(0,p[1]),z:p[2],v:v[1],sp:Math.hypot(...v),u:[...u]});
   for(let n=0;n<500000;n++){
+    while(ci<cmds.length&&cmds[ci][0]<=t)cmd=cmds[ci++];
     const F=thrust(M.curve,t),m=r.m0-M.prop*impulse(M.curve,t)/r.I,rho=1.225*Math.pow(Math.max(.1,1-.0065*p[1]/288.15),4.256);
     const open=r.rec>0&&t>=openT(r)&&t<cutT;
     if(n%5===0)row(F);
@@ -32,6 +33,8 @@ function path(r){ // simplified 3D flight: x east, h up, z south
       if(fins.value==='active'&&cn>2){const fp=project.parts.find(q=>q.type==='fins'),arm=Math.abs(fp.pos+fp.root/2-cg),max=.5*rho*V*V*A*(cn-2)*arm*.175;
         const err=cross(u,[0,1,0]),want=err.map((e,i)=>J*(40*e-10*om[i])),size=Math.hypot(...want),f=size>max?max/size:1;
         if(max>0){ctl=want.map(w=>w*f);defl=10*Math.min(1,size/max);om=om.map((o,i)=>o+ctl[i]/J*dt)}}
+      if(fins.value==='manual'&&cn>2&&(cmd[1]||cmd[2])){const fp=project.parts.find(q=>q.type==='fins'),max=.5*rho*V*V*A*(cn-2)*Math.abs(fp.pos+fp.root/2-cg)*.052;
+        const k=cross(u,[cmd[1],0,cmd[2]]),l=Math.hypot(...k)||1;ctl=k.map(c=>c/l*max);defl=3;om=om.map((o,i)=>o+ctl[i]/J*dt)}
       const du=cross(om,u);du.forEach((c,i)=>u[i]+=c*dt);const l=Math.hypot(...u);u.forEach((c,i)=>u[i]=c/l)}else{om=[0,0,0];ctl=[0,0,0];defl=0}
     t+=dt;if(t>.3&&p[1]<=0)break;
   }
@@ -43,7 +46,7 @@ const end=()=>P.time+(P.crash?3:0);
 const cut=document.createElement('button');cut.textContent='Cut parachute';$('restart').after(' ',cut);
 const wrap3=document.createElement('label'),inp3=document.createElement('input');inp3.type='number';inp3.value=270;
 const wrap4=document.createElement('label'),fins=document.createElement('select');let finMeshes=[];
-fins.append(new Option('Fixed fins','fixed'),new Option('Controllable fins (hold vertical, simulation only)','active'));wrap4.append('Fin control',fins);
+fins.append(new Option('Fixed fins','fixed'),new Option('Controllable fins (hold vertical, simulation only)','active'),new Option('Manual fins (use the buttons)','manual'));wrap4.append('Fin control',fins);
 wrap3.append('Wind from (degrees: 0 north, 90 east, 180 south, 270 west)',inp3);
 const wrap=document.createElement('label'),cap=document.createElement('span'),inp=document.createElement('input');
 inp.type='number';inp.step='any';inp.inputMode='decimal';wrap.append(cap,inp);box.before(wrap);
@@ -184,7 +187,7 @@ function paint(){
   camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(x.x,h+3,x.z);
   renderer.render(scene,camera);
   const phase=done?(P.crash?'CRASH':'Landed')+` at ${(P.hit*un.v[0]).toFixed(1)} ${un.v[1]}`:x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':t>cutT?'Parachute cut':'Falling';
-  hud.textContent=`${phase}   t ${Math.min(t,P.time).toFixed(1)} s\nAltitude ${(h*un.d[0]).toFixed(0)} ${un.d[1]}   speed ${(x.sp*un.v[0]).toFixed(1)} ${un.v[1]}\nX (east) ${(x.x*un.d[0]).toFixed(0)}, north ${(-x.z*un.d[0]).toFixed(0)} ${un.d[1]}`+(fins.value==='active'?`\nFin deflection ${x.defl.toFixed(1)}°`:'')+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
+  hud.textContent=`${phase}   t ${Math.min(t,P.time).toFixed(1)} s\nAltitude ${(h*un.d[0]).toFixed(0)} ${un.d[1]}   speed ${(x.sp*un.v[0]).toFixed(1)} ${un.v[1]}\nX (east) ${(x.x*un.d[0]).toFixed(0)}, north ${(-x.z*un.d[0]).toFixed(0)} ${un.d[1]}`+(fins.value!=='fixed'?`\nFin deflection ${x.defl.toFixed(1)}°`:'')+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
 }
 function stop(){cancelAnimationFrame(id);id=0;btn.textContent='Launch'}
 function frame(now){
@@ -194,17 +197,31 @@ function frame(now){
 }
 btn.onclick=()=>{
   if(id){stop();btn.textContent='Resume';return}
-  if(t>=end()){t=0;if(cutT<Infinity){cutT=Infinity;build(lastSim[0])}}
+  if(t>=end()){t=0;if(cutT<Infinity||cmds.length){cutT=Infinity,cmds=[];build(lastSim[0])}}
   box.scrollIntoView({block:'center'});
   btn.textContent='Pause';last=performance.now();id=requestAnimationFrame(frame);
 };
-$('restart').onclick=()=>{stop();t=0;cutT=Infinity;build(lastSim[0]);paint()};
+$('restart').onclick=()=>{stop();t=0;cutT=Infinity,cmds=[];build(lastSim[0]);paint()};
 cut.onclick=()=>{cutT=t;build(lastSim[0]);paint()};
+const pad=document.createElement('div');pad.style.cssText='display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:8px 0;user-select:none;-webkit-user-select:none';
+function steer(x,z){
+  if(!id||fins.value!=='manual')return;
+  cmds=cmds.filter(c=>c[0]<t);cmds.push([t,x,z]);P=path(lastSim[0]);
+  const a=trail.geometry.attributes.position;
+  for(let i=0;i<=400;i++){const q=P.rows[Math.floor(i/400*(P.rows.length-1))];a.setXYZ(i,q.x,q.h,q.z)}
+  a.needsUpdate=true;trail.frustumCulled=false;buildAxis(...lastSim);
+}
+for(const [name,x,z] of [['▲ North',0,-1],['▼ South',0,1],['◀ West',-1,0],['East ▶',1,0]]){
+  const b=document.createElement('button');b.textContent=name;b.style.touchAction='none';
+  b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);steer(x,z)};b.onpointerup=b.onpointercancel=()=>steer(0,0);
+  b.oncontextmenu=e=>e.preventDefault();pad.append(b)}
+box.after(pad);pad.hidden=true;
+fins.addEventListener('change',()=>{pad.hidden=fins.value!=='manual';if(!pad.hidden)$('speed').value='0.25'});
 const base=graphs;
 addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
-  base(r,u);if(!r)return;stop();t=0;cutT=Infinity;cut.disabled=true;
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 14`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 15`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
@@ -215,5 +232,5 @@ graphs=(r,u)=>{
 };
 inp2.oninput=()=>{const v=Number(inp2.value);if(!(v>=0&&v<=20)){toast('Angle must be 0 to 20 degrees');return}angle=v;inp.oninput()};
 inp3.oninput=()=>{const v=Number(inp3.value);if(!(v>=0&&v<360)){toast('Direction must be 0 to 359');return}dir=v;inp.oninput()};
-inp.oninput=()=>{const v=inp.value/lastSim[1].v[0];if(!(v>=0&&v<=15)){toast('Wind must be 0 to 15 m/s (49 ft/s)');return}wind=v;stop();t=0;cutT=Infinity;if(renderer&&flies(lastSim[0])){build(lastSim[0]);paint()}};
+inp.oninput=()=>{const v=inp.value/lastSim[1].v[0];if(!(v>=0&&v<=15)){toast('Wind must be 0 to 15 m/s (49 ft/s)');return}wind=v;stop();t=0;cutT=Infinity,cmds=[];if(renderer&&flies(lastSim[0])){build(lastSim[0]);paint()}};
 })();
