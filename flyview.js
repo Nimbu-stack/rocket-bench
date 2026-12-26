@@ -5,7 +5,7 @@ hud.style.cssText='position:absolute;top:6px;left:8px;right:8px;white-space:pre-
 $('sky').replaceWith(box);box.append(hud);
 let renderer,scene,camera,rocket,flame,chute,trail,marks,t=0,last=0,id=0,theta=.2,phi=1.62,dist=11;
 let axis,wind=3; // m/s, used by the animation only
-const openT=r=>r.burn+Number($('delay').value);
+const openT=r=>r.openAt;
 let P,angle=0,dir=270,cutT=Infinity,cmds=[],boom=[],arrow; // degrees; wind comes FROM dir
 function path(r){ // simplified 3D flight: x east, h up, z south
   const M=MOTORS[$('motor').value],A=Math.PI*r.D**2/4,cd=Number($('cd').value),rail=r.rail==null?0:Number($('rail').value)/(imperial?3.28084:1);
@@ -264,20 +264,20 @@ function paint(){
   if(t>cutT){const c=at(cutT),age=t-cutT,b=dir*Math.PI/180;
     chute.visible=true;chute.position.set(c.x-wind*Math.sin(b)*age,Math.max(-2,c.h+2-3*age),c.z+wind*Math.cos(b)*age);chute.rotation.z=.5*Math.sin(age*3)}
   else{chute.visible=open;chute.position.set(x.x,h+2,x.z);chute.rotation.z=.07*Math.sin(t*2.2)}
-  smoke.forEach((s,i)=>{const born=i/smoke.length*r.burn,age=t-born;s.visible=age>0&&age<8;if(!s.visible)return;
+  smoke.forEach((s,i)=>{const born=i/smoke.length*r.burn,age=t-born;s.visible=age>0&&age<8&&at(born).F>0;if(!s.visible)return;
     const q=at(born);s.position.set(q.x+Math.sin(i*7)*age*.4,Math.max(.5,q.h-1),q.z+Math.cos(i*5)*age*.4);s.scale.setScalar(1.5+age*1.6);s.material.opacity=.65*(1-age/8)});
   boom.forEach((s,i)=>{s.visible=done&&(P.crash||land.value==='Ocean')&&e<(P.crash?3:1.5);if(!s.visible)return;
     const a=i*2.4,sp=3+i%9*1.5,up=4+i*7%13;
     s.position.set(x.x+Math.cos(a)*sp*e,Math.max(.3,1+up*e-6*e*e),x.z+Math.sin(a)*sp*e);
     s.scale.setScalar((P.crash?1:.4)*(i?1+i%4:14)*(.6+e*(i?1.2:2)));s.material.opacity=Math.max(0,1-e/(i?3:.6))});
-  const M=MOTORS[$('motor').value],left=t>=r.burn?0:(r.rows[Math.floor(t/.005)]?.p??0);
+  const M=MOTORS[$('motor').value],left=(r.rows[Math.floor(t/.005)]||r.rows.at(-1)).p;
   gtext.textContent=`Propellant left ${(left*100).toFixed(0)}%, ${show(r.prop*left,'mass')} ${unit('mass')}`;
   fill.style.width=left*100+'%';fill.style.background=left>.5?'#4cd964':left>.2?'#ffb547':'#ff5544';
   trail.geometry.setDrawRange(0,Math.min(401,Math.floor(t/P.time*400)+1));
   camera.position.set(Math.sin(phi)*Math.sin(theta),Math.cos(phi),Math.sin(phi)*Math.cos(theta)).multiplyScalar(done&&P.crash?Math.max(dist,35):dist).add(new THREE.Vector3(x.x,h+2,x.z));
   camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(x.x,h+3,x.z);
   atmosphere();renderer.render(scene,camera);
-  sound(x,open,done);
+  stageButtons();sound(x,open,done);
   const phase=done?(wet&&!P.crash?'Splashdown, floating':P.crash?(P.fuel?'EXPLODED in flames':'SMASHED, no fuel left'):P.stuck?'Stuck in the dirt':'Landed')+` at ${(P.hit*un.v[0]).toFixed(1)} ${un.v[1]}`:x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':t>cutT?'Parachute cut':'Falling';
   hud.textContent=`${phase}   t ${Math.min(t,P.time).toFixed(1)} s\nAltitude ${(h*un.d[0]).toFixed(0)} ${un.d[1]}   speed ${(x.sp*un.v[0]).toFixed(1)} ${un.v[1]}\nX (east) ${(x.x*un.d[0]).toFixed(0)}, north ${(-x.z*un.d[0]).toFixed(0)} ${un.d[1]}`+(fins.value!=='fixed'?`\nFin deflection ${x.defl.toFixed(1)}°`:'')+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
 }
@@ -310,7 +310,9 @@ function sound(x,open,done){
     else if(land.value==='Ocean')burst('bandpass',3000,1.1,.9,300);
     else{tone(P.stuck?100:150,.25,.6);burst('lowpass',500,.25,.5,100)}
   }
-  heard={t,go:true,open:open||heard.open,cut:cutNow,done};
+  if(x.F>0&&heard.go&&!heard.f)burst('lowpass',900,.6,.7,200); // next stage lights
+  if(staging.sep.length>(heard.n||0))tone(220,.15,.6);
+  heard={f:x.F>0,n:staging.sep.length,t,go:true,open:open||heard.open,cut:cutNow,done};
 }
 snd.onchange=quiet;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&id){stop();btn.textContent='Resume'}});
@@ -322,12 +324,12 @@ function frame(now){
 }
 btn.onclick=()=>{
   if(id){stop();btn.textContent='Resume';return}
-  if(t>=end()){t=0;if(cutT<Infinity||cmds.length){cutT=Infinity,cmds=[];build(lastSim[0])}}
+  if(t>=end()){t=0;if(cutT<Infinity||cmds.length||staging.sep.length){restage();cutT=Infinity,cmds=[];build(lastSim[0])}}
   startAudio();
   box.scrollIntoView({block:'center'});
   btn.textContent='Pause';last=performance.now();id=requestAnimationFrame(frame);
 };
-$('restart').onclick=()=>{stop();t=0;cutT=Infinity,cmds=[];build(lastSim[0]);paint()};
+$('restart').onclick=()=>{stop();t=0;restage();cutT=Infinity,cmds=[];build(lastSim[0]);paint()};
 cut.onclick=()=>{cutT=t;build(lastSim[0]);paint()};
 const pad=document.createElement('div');pad.style.cssText='margin:8px 0;user-select:none;-webkit-user-select:none';
 function steer(x,z){
@@ -355,12 +357,26 @@ stick.onpointerdown=e=>{held=e.pointerId;sent='0,0';stick.setPointerCapture(held
 stick.onpointermove=move;stick.onpointerup=stick.onpointercancel=release;stick.oncontextmenu=e=>e.preventDefault();
 box.after(pad);pad.hidden=true;
 fins.addEventListener('change',()=>{pad.hidden=fins.value!=='manual';if(!pad.hidden)$('speed').value='0.25'});
+const mode=document.createElement('select'),modeLabel=document.createElement('label'),det=document.createElement('button'),ign=document.createElement('button');
+mode.append(new Option('Automatic staging','auto'),new Option('Manual staging (buttons)','manual'));modeLabel.append('Staging',mode);box.before(modeLabel);
+det.textContent='Detach booster';ign.textContent='Fire next stage';det.className=ign.className='primary';
+const row=document.createElement('p');row.append(det,' ',ign);box.after(row);
+function restage(){staging.sep=[];staging.fire=[];lastSim=[simulate(lastSim[0].o),lastSim[1]]}
+function press(list){list.push(t);lastSim=[simulate(lastSim[0].o),lastSim[1]];build(lastSim[0]);paint()}
+det.onclick=()=>press(staging.sep);ign.onclick=()=>press(staging.fire);
+mode.onchange=()=>{staging.manual=mode.value==='manual';if(staging.manual)$('speed').value='0.25';if(rocket){stop();t=0;cutT=Infinity;cmds=[];restage();build(lastSim[0]);paint()}};
+function stageButtons(){
+  const r=lastSim[0],many=r.burns.length>1,i=staging.sep.length,lit=i?staging.fire[i-1]:0,live=id&&t<r.openAt;
+  modeLabel.hidden=!many;row.hidden=!many||!staging.manual;
+  det.disabled=!(live&&i<r.burns.length-1&&lit!==undefined&&t>=lit+r.burns[i]);
+  ign.disabled=!(live&&i>staging.fire.length);
+}
 const base=graphs;
 addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
   wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 25`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 26`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
@@ -371,5 +387,5 @@ graphs=(r,u)=>{
 };
 inp2.oninput=()=>{const v=Number(inp2.value);if(!(v>=0&&v<=20)){toast('Angle must be 0 to 20 degrees');return}angle=v;inp.oninput()};
 inp3.oninput=()=>{const v=Number(inp3.value);if(!(v>=0&&v<360)){toast('Direction must be 0 to 359');return}dir=v;inp.oninput()};
-inp.oninput=()=>{const v=inp.value/lastSim[1].v[0];if(!(v>=0&&v<=15)){toast('Wind must be 0 to 15 m/s (49 ft/s)');return}wind=v;stop();t=0;cutT=Infinity,cmds=[];if(renderer&&flies(lastSim[0])){build(lastSim[0]);paint()}};
+inp.oninput=()=>{restage();const v=inp.value/lastSim[1].v[0];if(!(v>=0&&v<=15)){toast('Wind must be 0 to 15 m/s (49 ft/s)');return}wind=v;stop();t=0;cutT=Infinity,cmds=[];if(renderer&&flies(lastSim[0])){build(lastSim[0]);paint()}};
 })();

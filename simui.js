@@ -11,6 +11,7 @@ function run(){
   $('graphs').replaceChildren();$('fly').hidden=true;
   const bad=!(o.cd>0&&o.cd<=2&&o.delay>=0&&o.delay<=30&&o.chuteCd>0&&o.chuteCd<=2.5&&o.streamerCd>0&&o.streamerCd<=1&&rail>0&&rail<=10);
   if(bad||!project.parts.some(p=>STACK.includes(p.type))){$('out').textContent=bad?'Check the inputs: one is empty or out of range.':'Add a nose cone and body tube first.';return}
+  staging.sep=[];staging.fire=[];
   const r=simulate(o),w=[...r.w],len=x=>x==null?'n/a':`${show(x)} ${unit()}`;
   const margin=cg=>r.cp==null?null:(r.cp-cg)/r.D,cal=x=>x==null?'n/a':x.toFixed(2)+' calibres';
   const m0=margin(r.cg0);

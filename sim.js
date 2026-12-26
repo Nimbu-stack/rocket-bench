@@ -44,22 +44,26 @@ function stages(o){
   let t0=0;for(const g of list){g.t0=t0;t0+=g.burn}
   return list;
 }
+const staging={manual:false,sep:[],fire:[]}; // button times in seconds
 function simulate(o){
-  const S=stages(o),first=S[0],top=S.at(-1),c=top.M.curve,end=top.t0+top.burn,w=[...first.w];
+  const S=stages(o),first=S[0],top=S.at(-1),c=top.M.curve,w=[...first.w];
+  const man=staging.manual,ig=S.map((g,i)=>i&&man?staging.fire[i-1]??Infinity:g.t0),sp=S.map((g,i)=>man?staging.sep[i-1]??Infinity:g.t0);
   const I=S.reduce((a,g)=>a+g.I,0),prop=S.reduce((a,g)=>a+g.M.prop,0);
   // CG and mass for stage j, with "left" kg of its propellant unburnt
   const load=(j,left)=>{const g=S[j];let m=g.m,mx=g.mx;S.slice(j).forEach((h,i)=>{const mm=h.M.total-h.M.prop+(i?h.M.prop:left);m+=mm;mx+=mm*h.xm});return{m,cg:mx/m}};
   const margin=(j,left)=>S[j].cp==null?null:(S[j].cp-load(j,left).cg)/S[j].D;
   if(!top.mount)w.push('No motor mount. The motor is assumed to sit at the tail.');
   else if(top.mount.dia-2*top.mount.thk<top.M.dia-1e-4)w.push('This motor is wider than the inside of the motor mount.');
-  S.slice(1).forEach((g,i)=>{const x=margin(i+1,g.M.prop);w.push(`Stage ${i+2} ignites at ${g.t0.toFixed(1)} s after separation. Its margin: ${x==null?'n/a':x.toFixed(2)} calibres${x<1?' (UNSTABLE OR MARGINAL)':''}.`)});
+  S.slice(1).forEach((g,i)=>{const x=margin(i+1,g.M.prop);w.push(`Stage ${i+2} ${man?'fires when you press the button':`ignites at ${g.t0.toFixed(1)} s after separation`}. Its margin: ${x==null?'n/a':x.toFixed(2)} calibres${x<1?' (UNSTABLE OR MARGINAL)':''}.`)});
   const rec=project.parts.reduce((a,p)=>a+(p.type==='chute'?o.chuteCd*Math.PI*p.dia**2/4:p.type==='streamer'?o.streamerCd*p.len*p.width:0),0);
   const body=o.cd*Math.PI*first.D**2/4,dt=.005,g=9.80665,rows=[];
-  let j=0,t=0,h=0,v=0,apogee=0,tApo=0,vmax=0,amax=0,rail=null,vDep=null,liftoff=false;
+  let j=0,t=0,h=0,v=0,apogee=0,tApo=0,vmax=0,amax=0,rail=null,vDep=null,liftoff=false,end=first.burn,openAt=Infinity;
   while(t<1000){
-    while(j<S.length-1&&t>=S[j+1].t0)j++;
-    const N=S[j],F=thrust(N.M.curve,t-N.t0),left=N.M.prop*(1-impulse(N.M.curve,t-N.t0)/N.I),m=load(j,left).m,rho=1.225*Math.pow(Math.max(.1,1-.0065*h/288.15),4.256);
-    const open=t>=end+o.delay;if(open&&vDep===null)vDep=Math.abs(v);
+    while(j<S.length-1&&t>=sp[j+1])j++;
+    const N=S[j],on=t>=ig[j],F=on?thrust(N.M.curve,t-ig[j]):0,left=N.M.prop*(on?1-impulse(N.M.curve,t-ig[j])/N.I:1),m=load(j,left).m,rho=1.225*Math.pow(Math.max(.1,1-.0065*h/288.15),4.256);
+    if(on)end=Math.max(end,ig[j]+N.burn);
+    if(t>=end+o.delay)openAt=Math.min(openAt,t);
+    const open=t>=openAt;if(open&&vDep===null)vDep=Math.abs(v);
     const k=.5*rho*(body+(open?rec:0));
     if(!liftoff&&F>m*g)liftoff=true;
     if(!liftoff&&t>first.burn)break;
@@ -72,6 +76,6 @@ function simulate(o){
     if(rail===null&&h>=o.rail)rail=v;
     if(liftoff&&h<=0&&t>.2)break;
   }
-  return{...first,w,liftoff,apogee,tApo,vmax,amax,rail,vDep,time:t,land:Math.abs(v),rec,rows,I,prop,burn:end,seps:S.slice(1).map(n=>n.t0),
+  return{...first,w,liftoff,apogee,tApo,vmax,amax,rail,vDep,time:t,land:Math.abs(v),rec,rows,I,prop,burn:end,openAt,o,burns:S.map(g=>g.burn),seps:sp.slice(1),
     cg0:load(0,first.M.prop).cg,cg1:load(S.length-1,0).cg,cp:first.cp,m0:load(0,first.M.prop).m,avg:I/end};
 }
