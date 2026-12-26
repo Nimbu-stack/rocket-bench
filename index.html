@@ -8,20 +8,19 @@
 <main>
 <section id="home">
   <h1 id="title">Untitled rocket</h1>
-  <svg id="draw" viewBox="0 0 320 110" role="img" aria-label="Side view of airframe"></svg>
+  <svg class="draw" viewBox="0 0 320 140" role="img" aria-label="Rocket side view"></svg>
   <p id="dims"></p>
   <button class="primary" data-go="designer">Edit airframe</button>
   <button id="install" hidden>Install app</button>
 </section>
-<section id="designer" hidden>
-  <h1>Rocket designer</h1>
-  <label>Name<input id="name" maxlength="40"></label>
-  <label>Overall length (<span class="u"></span>)<input id="length" type="number" inputmode="decimal" step="any"></label>
-  <label>Body diameter (<span class="u"></span>)<input id="diameter" type="number" inputmode="decimal" step="any"></label>
-  <p id="error" role="alert"></p>
-  <button class="primary" id="save">Save project</button>
-  <p class="note">Nose cones, fins, motor mounts and other components arrive in Phase 2.</p>
-</section>
+<section id="designer" hidden><h1>Rocket designer</h1>
+<svg class="draw" viewBox="0 0 320 140" role="img" aria-label="Rocket side view"></svg>
+<p id="totals"></p><p id="warn" role="alert"></p>
+<label>Name<input id="name" maxlength="40"></label>
+<div id="parts"></div>
+<label>Add a component<select id="type"></select></label><button id="add">Add component</button>
+<div id="editor"></div><p id="error" role="alert"></p>
+<button class="primary" id="save">Save project</button></section>
 <section id="view3d" hidden><h1>3D view</h1><p class="note">Not built yet. Arrives in Phase 3.</p></section>
 <section id="sim" hidden><h1>Flight simulator</h1><p class="note">Not built yet. The physics engine arrives in Phase 4 and graphs in Phase 5. No flight figures are calculated in this version.</p></section>
 <section id="motors" hidden><h1>Motor database</h1><p class="note">Not built yet. Motor selection and CSV import arrive in Phase 5.</p></section>
