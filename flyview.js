@@ -40,9 +40,14 @@ function path(r){ // simplified 3D flight: x east, h up, z south
     t+=dt;if(t>.3&&p[1]<=0)break;
   }
   row(0);const xs=rows.map(q=>q.x),hit=rows.at(-1).sp;
-  return{rows,time:t,hit,crash:hit>10,min:Math.min(0,...xs),max:Math.max(0,...xs)};
+  const fuel=1-impulse(M.curve,t)/r.I>.001,underChute=r.rec>0&&t>=openT(r)&&t<cutT,crash=hit>limit;
+  return{rows,time:t,hit,crash,fuel,stuck:!crash&&!fuel&&!underChute,min:Math.min(0,...xs),max:Math.max(0,...xs)};
 }
 const at=time=>time>=P.time?P.rows.at(-1):P.rows[Math.max(0,Math.min(P.rows.length-1,Math.floor(time/.01)))];
+let limit=40,crater; // m/s
+const wrap5=document.createElement('label'),inp5=document.createElement('input');inp5.type='number';inp5.value=limit;
+wrap5.append('Rocket explodes if it hits faster than (m/s)',inp5);box.before(wrap5);
+inp5.oninput=()=>{const v=Number(inp5.value);if(!(v>=5&&v<=300)){toast('Use 5 to 300 m/s');return}limit=v;inp.oninput()};
 const end=()=>P.time+(P.crash?3:0);
 const cut=document.createElement('button');cut.textContent='Cut parachute';$('restart').after(' ',cut);
 const wrap3=document.createElement('label'),inp3=document.createElement('input');inp3.type='number';inp3.value=270;
@@ -192,7 +197,14 @@ function build(r){
   const pts=[];for(let i=0;i<=400;i++){const x=P.rows[Math.floor(i/400*(P.rows.length-1))];pts.push(x.x,x.h,x.z)}
   trail=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(pts,3)),new THREE.LineBasicMaterial({color:0xdddddd}));scene.add(trail);
   buildAxis(r,lastSim[1]);
-  boom=[...Array(70)].map((_,i)=>puff(clouds,[0xffffcc,0xffaa22,0xff4411,0x555555][i?1+i%3:0],1,i%3!==2));
+  const water=land.value==='Ocean';
+  const hues=P.fuel?[0xffffcc,0xffaa22,0xff4411,0x555555]:water?[0xffffff,0xcfe8ff,0x9fd0f0,0xffffff]:[0xc9ad84,0x9b7b53,0x6f5438,0x8d8880];
+  boom=[...Array(70)].map((_,i)=>puff(clouds,hues[i?1+i%3:0],1,P.fuel&&i%3!==2));
+  crater=new THREE.Group();clouds.add(crater);crater.visible=false;
+  if(!water){const end1=P.rows.at(-1),R=P.crash?Math.min(9,2+P.hit/15):1.1,y=Math.hypot(end1.x,end1.z)<4.4?.45:.08;crater.position.set(end1.x,y,end1.z);
+    mesh(new THREE.CircleGeometry(R,32),P.fuel&&P.crash?0x120c08:0x3a2a1a,crater,true).rotation.x=-Math.PI/2;
+    mesh(new THREE.TorusGeometry(R,R*.18,8,32),0x6f5438,crater).rotation.x=Math.PI/2;
+    for(let i=0;i<24;i++){const a=i*2.4,d=R*(1.1+rnd(i)*.9),k=R*(.05+rnd(i+7)*.11);mesh(new THREE.DodecahedronGeometry(k),0x5a452f,crater).position.set(Math.cos(a)*d,k*.5,Math.sin(a)*d)}}
   drop(arrow);const b=dir*Math.PI/180;arrow=new THREE.Group();scene.add(arrow);
   if(wind>0){arrow.add(new THREE.ArrowHelper(new THREE.Vector3(-Math.sin(b),0,Math.cos(b)),new THREE.Vector3(-8,1,8),8,0x00e5ff,3,2));
     const w=label('Wind');w.position.set(-8,3,8);arrow.add(w)}
@@ -207,6 +219,9 @@ function paint(){
   cut.disabled=!open;
   rocket.visible=!(done&&P.crash);rocket.position.set(x.x,h+2,x.z);
   if(open)rocket.rotation.set(0,0,.12*Math.sin(t*2.2));else rocket.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(...x.u));
+  crater.visible=done&&(P.crash||P.stuck);
+  if(done&&P.stuck){ // nose first, partly buried
+    const n=new THREE.Vector3(x.u[0]*.3,-1,x.u[2]*.3).normalize();rocket.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),n);rocket.position.set(x.x,.7,x.z)}
   const local=new THREE.Vector3(...x.ctl).applyQuaternion(rocket.quaternion.clone().invert()).normalize();
   finMeshes.forEach(m=>{const a=m.rotation.y,d=local.x*Math.cos(a)-local.z*Math.sin(a);m.rotation.x=(d||0)*x.defl*Math.PI/180*2});
   flame.visible=x.F>0;flame.scale.y=.7+Math.min(1,x.F/20)+.2*Math.sin(t*60);flame.position.y=-2-.8*flame.scale.y;
@@ -228,7 +243,7 @@ function paint(){
   camera.position.set(Math.sin(phi)*Math.sin(theta),Math.cos(phi),Math.sin(phi)*Math.cos(theta)).multiplyScalar(done&&P.crash?Math.max(dist,35):dist).add(new THREE.Vector3(x.x,h+2,x.z));
   camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(x.x,h+3,x.z);
   atmosphere();renderer.render(scene,camera);
-  const phase=done?(P.crash?'CRASH':'Landed')+` at ${(P.hit*un.v[0]).toFixed(1)} ${un.v[1]}`:x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':t>cutT?'Parachute cut':'Falling';
+  const phase=done?(P.crash?(P.fuel?'EXPLODED in flames':'SMASHED, no fuel left'):P.stuck?'Stuck in the dirt':'Landed')+` at ${(P.hit*un.v[0]).toFixed(1)} ${un.v[1]}`:x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':t>cutT?'Parachute cut':'Falling';
   hud.textContent=`${phase}   t ${Math.min(t,P.time).toFixed(1)} s\nAltitude ${(h*un.d[0]).toFixed(0)} ${un.d[1]}   speed ${(x.sp*un.v[0]).toFixed(1)} ${un.v[1]}\nX (east) ${(x.x*un.d[0]).toFixed(0)}, north ${(-x.z*un.d[0]).toFixed(0)} ${un.d[1]}`+(fins.value!=='fixed'?`\nFin deflection ${x.defl.toFixed(1)}°`:'')+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
 }
 function stop(){cancelAnimationFrame(id);id=0;btn.textContent='Launch'}
@@ -275,7 +290,7 @@ const base=graphs;
 addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 18`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 19`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
