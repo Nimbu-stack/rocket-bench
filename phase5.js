@@ -67,6 +67,7 @@ const clean=p=>({id:Number(p.id)||Date.now(),name:String(p.name).slice(0,40),mot
   parts:migrate(p).parts.map(q=>{if(!DEF[q.type])throw Error('Unknown component.');const o=make(q.type);
     for(const k of Object.keys(o)){if(k==='id'||k==='type')continue;const v=q[k];
       if(k==='mat'){if(v in MAT||v in SOFT)o[k]=v}else if(k==='shape'){if(['ogive','conical','elliptical','trapezoidal','triangular'].includes(v))o[k]=v}
+      else if(k==='motor'){if(typeof v==='string')o[k]=v.slice(0,40)}
       else if(Number.isFinite(v)&&v>=0)o[k]=v}
     return o})});
 $('export').onclick=async()=>{

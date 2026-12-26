@@ -30,29 +30,48 @@ function stability(){
   }
   return{L,D,m,mx,cp:cn?cm/cn:null,cn,w};
 }
+// A stage is the airframe still attached while its motor burns; the aftmost booster fires first
+function stages(o){
+  const all=project.parts,{s}=layout(),b=s.filter(q=>q.p.type==='booster'),list=[];
+  for(let c=b.length;c>=0;c--){
+    const cut=c<b.length?b[c].x:1e9,keep=new Set(s.filter(q=>q.x<cut-1e-6).map(q=>q.p));
+    project.parts=all.filter(p=>STACK.includes(p.type)?keep.has(p):p.pos<cut-1e-6);
+    try{
+      const st=stability(),q=c?b[c-1]:null,M=MOTORS[q?q.p.motor:o.motor]||MOTORS[o.motor],mount=project.parts.find(p=>p.type==='mount');
+      list.push({...st,M,I:impulse(M.curve),burn:M.curve.at(-1)[0],xm:q?q.x+q.p.len-M.len/2:mount?mount.pos+mount.len/2:st.L-M.len/2,mount});
+    }finally{project.parts=all}
+  }
+  let t0=0;for(const g of list){g.t0=t0;t0+=g.burn}
+  return list;
+}
 function simulate(o){
-  const M=MOTORS[o.motor],st=stability(),c=M.curve,I=impulse(c),burn=c.at(-1)[0];
-  const mount=project.parts.find(p=>p.type==='mount'),xm=mount?mount.pos+mount.len/2:st.L-M.len/2;
-  const cg=(prop)=>(st.mx+(M.total-M.prop+prop)*xm)/(st.m+M.total-M.prop+prop);
-  if(!mount)st.w.push('No motor mount. The motor is assumed to sit at the tail.');
-  else if(mount.dia-2*mount.thk<M.dia-1e-4)st.w.push('This motor is wider than the inside of the motor mount.');
+  const S=stages(o),first=S[0],top=S.at(-1),c=top.M.curve,end=top.t0+top.burn,w=[...first.w];
+  const I=S.reduce((a,g)=>a+g.I,0),prop=S.reduce((a,g)=>a+g.M.prop,0);
+  // CG and mass for stage j, with "left" kg of its propellant unburnt
+  const load=(j,left)=>{const g=S[j];let m=g.m,mx=g.mx;S.slice(j).forEach((h,i)=>{const mm=h.M.total-h.M.prop+(i?h.M.prop:left);m+=mm;mx+=mm*h.xm});return{m,cg:mx/m}};
+  const margin=(j,left)=>S[j].cp==null?null:(S[j].cp-load(j,left).cg)/S[j].D;
+  if(!top.mount)w.push('No motor mount. The motor is assumed to sit at the tail.');
+  else if(top.mount.dia-2*top.mount.thk<top.M.dia-1e-4)w.push('This motor is wider than the inside of the motor mount.');
+  S.slice(1).forEach((g,i)=>{const x=margin(i+1,g.M.prop);w.push(`Stage ${i+2} ignites at ${g.t0.toFixed(1)} s after separation. Its margin: ${x==null?'n/a':x.toFixed(2)} calibres${x<1?' (UNSTABLE OR MARGINAL)':''}.`)});
   const rec=project.parts.reduce((a,p)=>a+(p.type==='chute'?o.chuteCd*Math.PI*p.dia**2/4:p.type==='streamer'?o.streamerCd*p.len*p.width:0),0);
-  const body=o.cd*Math.PI*st.D**2/4,dt=.005,g=9.80665,rows=[];
-  let t=0,h=0,v=0,apogee=0,tApo=0,vmax=0,amax=0,rail=null,vDep=null,liftoff=false;
+  const body=o.cd*Math.PI*first.D**2/4,dt=.005,g=9.80665,rows=[];
+  let j=0,t=0,h=0,v=0,apogee=0,tApo=0,vmax=0,amax=0,rail=null,vDep=null,liftoff=false;
   while(t<1000){
-    const F=thrust(c,t),used=M.prop*impulse(c,t)/I,m=st.m+M.total-used,rho=1.225*Math.pow(Math.max(.1,1-.0065*h/288.15),4.256);
-    const open=t>=burn+o.delay;if(open&&vDep===null)vDep=Math.abs(v);
+    while(j<S.length-1&&t>=S[j+1].t0)j++;
+    const N=S[j],F=thrust(N.M.curve,t-N.t0),left=N.M.prop*(1-impulse(N.M.curve,t-N.t0)/N.I),m=load(j,left).m,rho=1.225*Math.pow(Math.max(.1,1-.0065*h/288.15),4.256);
+    const open=t>=end+o.delay;if(open&&vDep===null)vDep=Math.abs(v);
     const k=.5*rho*(body+(open?rec:0));
     if(!liftoff&&F>m*g)liftoff=true;
-    if(!liftoff&&t>burn)break;
+    if(!liftoff&&t>first.burn)break;
     let nv=liftoff?(v+(F/m-g)*dt)/(1+k*Math.abs(v)*dt/m):0;
-    const a=(nv-v)/dt;
-    rows.push({t,F,m,h,v,a});
+    const a=(nv-v)/dt,p=(left+S.slice(j+1).reduce((s,n)=>s+n.M.prop,0))/prop;
+    rows.push({t,F,m,h,v,a,p});
     v=nv;h+=v*dt;t+=dt;
     if(h>apogee){apogee=h;tApo=t}
-    vmax=Math.max(vmax,v);if(t<=burn+.1)amax=Math.max(amax,a);
+    vmax=Math.max(vmax,v);if(t<=end+.1)amax=Math.max(amax,a);
     if(rail===null&&h>=o.rail)rail=v;
     if(liftoff&&h<=0&&t>.2)break;
   }
-  return{...st,liftoff,apogee,tApo,vmax,amax,rail,vDep,time:t,land:Math.abs(v),rec,rows,I,burn,cg0:cg(M.prop),cg1:cg(0),m0:st.m+M.total,avg:I/burn};
+  return{...first,w,liftoff,apogee,tApo,vmax,amax,rail,vDep,time:t,land:Math.abs(v),rec,rows,I,prop,burn:end,seps:S.slice(1).map(n=>n.t0),
+    cg0:load(0,first.M.prop).cg,cg1:load(S.length-1,0).cg,cp:first.cp,m0:load(0,first.M.prop).m,avg:I/end};
 }

@@ -2,12 +2,12 @@ const $=id=>document.getElementById(id);
 // Typical densities in kg/m³ (film and fabric: kg/m²). Real stock varies.
 const MAT={Cardboard:680,Balsa:160,'Birch plywood':630,PLA:1240,Fiberglass:1850,Polycarbonate:1200};
 const SOFT={'Ripstop nylon':0.067,'Plastic film':0.024};
-const NAMES={nose:'Nose cone',body:'Body tube',payload:'Payload section',coupler:'Coupler',fins:'Fin set',mount:'Motor mount',chute:'Parachute',streamer:'Streamer',lug:'Launch lug'};
-const STACK=['nose','body','payload'];
-const DEF={nose:{shape:'ogive',len:.12,dia:.041,thk:.0015,mat:'PLA'},body:{len:.3,dia:.041,thk:.001},payload:{len:.12,dia:.041,thk:.001,cargo:0},
+const NAMES={nose:'Nose cone',body:'Body tube',payload:'Payload section',coupler:'Coupler',fins:'Fin set',mount:'Motor mount',chute:'Parachute',streamer:'Streamer',lug:'Launch lug',booster:'Booster stage'};
+const STACK=['nose','body','payload','booster'];
+const DEF={booster:{len:.15,dia:.041,thk:.001,motor:'DEMO-S (fictional)'},nose:{shape:'ogive',len:.12,dia:.041,thk:.0015,mat:'PLA'},body:{len:.3,dia:.041,thk:.001},payload:{len:.12,dia:.041,thk:.001,cargo:0},
 coupler:{pos:.4,len:.06,dia:.039,thk:.001},fins:{shape:'trapezoidal',pos:.34,count:3,root:.08,tip:.04,span:.05,sweep:.03,thk:.003,mat:'Balsa'},
 mount:{pos:.35,len:.07,dia:.0198,thk:.0007},chute:{pos:.16,len:.06,dia:.3,mat:'Ripstop nylon'},streamer:{pos:.16,len:1,width:.05,mat:'Plastic film'},lug:{pos:.25,len:.04,dia:.0064,thk:.0004}};
-const LABEL={len:'Length',dia:'Outer diameter',thk:'Wall thickness',pos:'Front position from nose tip',root:'Root chord',tip:'Tip chord',span:'Span',sweep:'Leading edge sweep',width:'Width',count:'Number of fins',cargo:'Payload mass',shape:'Shape',mat:'Material',mass:'Mass override (blank = estimate)'};
+const LABEL={motor:'Booster motor',len:'Length',dia:'Outer diameter',thk:'Wall thickness',pos:'Front position from nose tip',root:'Root chord',tip:'Tip chord',span:'Span',sweep:'Leading edge sweep',width:'Width',count:'Number of fins',cargo:'Payload mass',shape:'Shape',mat:'Material',mass:'Mass override (blank = estimate)'};
 let uid=Date.now();
 const make=type=>({id:++uid,type,mat:'Cardboard',mass:null,...DEF[type]});
 const fresh=()=>({id:Date.now(),name:'Untitled rocket',parts:['nose','body','fins','mount','chute','lug'].map(make)});
@@ -82,7 +82,7 @@ function render(){
   draw();
 }
 function field(p,key){
-  const l=document.createElement('label'),opts=key==='mat'?Object.keys(p.type==='chute'||p.type==='streamer'?SOFT:MAT):key==='shape'?(p.type==='nose'?['ogive','conical','elliptical']:['trapezoidal','triangular','elliptical']):null;
+  const l=document.createElement('label'),opts=key==='motor'?Object.keys(MOTORS):key==='mat'?Object.keys(p.type==='chute'||p.type==='streamer'?SOFT:MAT):key==='shape'?(p.type==='nose'?['ogive','conical','elliptical']:['trapezoidal','triangular','elliptical']):null;
   const i=document.createElement(opts?'select':'input');
   l.append(LABEL[key]+(opts||!unit(key)?'':` (${unit(key)})`),i);
   if(opts){i.append(...opts.map(o=>new Option(o)));i.value=p[key];i.onchange=()=>{p[key]=i.value;fill()}}
@@ -107,7 +107,7 @@ function fill(){
     const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;ed.append(b,' ')};
     const move=d=>()=>{const a=project.parts,i=a.indexOf(p);let j=i+d;while(a[j]&&!STACK.includes(a[j].type))j+=d;if(a[j]){[a[i],a[j]]=[a[j],a[i]];fill()}};
     if(STACK.includes(p.type)){btn('Move forward',move(-1));btn('Move aft',move(1))}
-    btn('Remove',()=>{project.parts=project.parts.filter(q=>q!==p);fill()});
+    btn('Remove',()=>{const x=p.type==='booster'?layout().s.find(q=>q.p===p).x:1e9;project.parts=project.parts.filter(q=>q!==p&&!(q.pos>=x-1e-6));fill()});
   }
   render();
 }
@@ -121,6 +121,11 @@ function go(page){
 }
 $('type').append(...Object.entries(NAMES).map(([v,t])=>new Option(t,v)));
 $('add').onclick=()=>{const p=make($('type').value);project.parts.push(p);sel=p.id;fill()};
+const stageBtn=document.createElement('button');stageBtn.textContent='Add booster stage';$('add').after(' ',stageBtn);
+stageBtn.onclick=()=>{
+  if(project.parts.filter(p=>p.type==='booster').length>=2){toast('Three stages is the limit');return}
+  const {L,D}=layout(),b=make('booster'),fin=make('fins'),m=make('mount');b.dia=D||b.dia;fin.pos=L+b.len-fin.root;m.pos=L+b.len-m.len;
+  project.parts.push(b,fin,m);sel=b.id;fill()};
 $('name').oninput=()=>{project.name=$('name').value.trim()||'Untitled rocket';render()};
 // Storage
 const open=new Promise((res,rej)=>{const r=indexedDB.open('rocketbench',1);

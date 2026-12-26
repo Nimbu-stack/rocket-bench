@@ -19,7 +19,7 @@ function path(r){ // simplified 3D flight: x east, h up, z south
   const row=F=>rows.push({ctl:[...ctl],defl,t,F,x:p[0],h:Math.max(0,p[1]),z:p[2],v:v[1],sp:Math.hypot(...v),u:[...u]});
   for(let n=0;n<500000;n++){
     while(ci<cmds.length&&cmds[ci][0]<=t)cmd=cmds[ci++];
-    const F=thrust(M.curve,t),m=r.m0-M.prop*impulse(M.curve,t)/r.I,rho=1.225*Math.pow(Math.max(.1,1-.0065*p[1]/288.15),4.256);
+    const R=r.rows[Math.floor(t/.005)],F=R?R.F:0,m=(R||r.rows.at(-1)).m,rho=1.225*Math.pow(Math.max(.1,1-.0065*p[1]/288.15),4.256);
     const open=r.rec>0&&t>=openT(r)&&t<cutT;
     if(n%5===0)row(F);
     if(!free&&Math.hypot(...p)>=Math.max(rail,.01)){free=true;om=[0,0,-.05]}
@@ -43,7 +43,7 @@ function path(r){ // simplified 3D flight: x east, h up, z south
     t+=dt;if(t>.3&&p[1]<=0)break;
   }
   row(0);const xs=rows.map(q=>q.x),hit=rows.at(-1).sp;
-  const fuel=1-impulse(M.curve,t)/r.I>.001,underChute=r.rec>0&&t>=openT(r)&&t<cutT,crash=hit>limit;
+  const fuel=(r.rows[Math.floor(t/.005)]?.p??0)>.001,underChute=r.rec>0&&t>=openT(r)&&t<cutT,crash=hit>limit;
   return{rows,time:t,hit,crash,fuel,stuck:!crash&&!fuel&&!underChute,min:Math.min(0,...xs),max:Math.max(0,...xs)};
 }
 const at=time=>time>=P.time?P.rows.at(-1):P.rows[Math.max(0,Math.min(P.rows.length-1,Math.floor(time/.01)))];
@@ -52,7 +52,7 @@ const wrap5=document.createElement('label'),inp5=document.createElement('input')
 wrap5.append('Rocket explodes if it hits faster than (m/s)',inp5);box.before(wrap5);
 inp5.oninput=()=>{const v=inp5.value/lastSim[1].v[0];if(!(v>=4.9&&v<=300)){toast('Use 5 to 300 m/s (17 to 984 ft/s)');return}limit=v;inp.oninput()};
 const end=()=>P.time+(land.value==='Ocean'?7:P.crash?3:0);
-let tower;
+let tower,drops=[];
 function buildTower(){ // two holding arms and a supply cable, released at liftoff
   drop(tower);tower=new THREE.Group();scene.add(tower);
   const {s,L}=layout(),R=Math.max(...s.map(q=>q.p.dia))/2*4/L,reach=2.8-R;
@@ -199,6 +199,13 @@ function build(r){
   }
   finMeshes=body.children.filter(m=>m.geometry?.type==='ExtrudeGeometry'||m.geometry?.type==='ExtrudeBufferGeometry');
   finMeshes.forEach(m=>m.rotation.order='YXZ');
+  // boosters: remember their meshes, and make a copy that falls away
+  drops.forEach(d=>drop(d.copy));
+  drops=s.filter(q=>q.p.type==='booster').reverse().map((q,i,a)=>{
+    const end=i?a[i-1].x:1e9,own=body.children.filter(m=>{const x=L-m.position.y;return x>=q.x-1e-6&&x<end-1e-6});
+    const copy=new THREE.Group(),inner2=new THREE.Group();inner2.scale.setScalar(k);inner2.position.y=-2;copy.add(inner2);
+    own.forEach(m=>{const c=m.clone();c.geometry=m.geometry.clone();c.material=m.material.clone();inner2.add(c)});scene.add(copy);
+    return{own,copy,at:r.seps[i]}});
   flame=mesh(new THREE.ConeGeometry(.22,1.6,16),0xffb547,rocket,true);flame.rotation.x=Math.PI;
   inner=mesh(new THREE.ConeGeometry(.11,1,12),0xfff6c0,rocket,true);inner.rotation.x=Math.PI;
   glow=puff(rocket,0xff8a20,.9,true);
@@ -249,6 +256,8 @@ function paint(){
     if(r.rec>0&&P.time>=openT(r)&&P.time<cutT){chute.visible=true;chute.scale.set(1,.08,1);chute.rotation.set(0,0,0);chute.position.set(x.x-4,-.1+.1*Math.sin(t*2+1),x.z+1)}}
   const local=new THREE.Vector3(...x.ctl).applyQuaternion(rocket.quaternion.clone().invert()).normalize();
   finMeshes.forEach(m=>{const a=m.rotation.y,d=local.x*Math.cos(a)-local.z*Math.sin(a);m.rotation.x=(d||0)*x.defl*Math.PI/180*2});
+  drops.forEach(d=>{const gone=t>d.at;d.own.forEach(m=>m.visible=!gone);d.copy.visible=gone;if(!gone)return;
+    const q=at(d.at),age=t-d.at;d.copy.position.set(q.x+age*1.5,Math.max(.3,q.h+2+q.v*age-4.9*age*age),q.z);d.copy.rotation.z=age*2});
   flame.visible=x.F>0;flame.scale.y=.7+Math.min(1,x.F/20)+.2*Math.sin(t*60);flame.position.y=-2-.8*flame.scale.y;
   inner.visible=glow.visible=flame.visible;inner.scale.y=flame.scale.y;inner.position.y=-2-.5*flame.scale.y;
   glow.position.y=-2.4;glow.scale.setScalar(1.6+.4*Math.sin(t*47));
@@ -261,8 +270,8 @@ function paint(){
     const a=i*2.4,sp=3+i%9*1.5,up=4+i*7%13;
     s.position.set(x.x+Math.cos(a)*sp*e,Math.max(.3,1+up*e-6*e*e),x.z+Math.sin(a)*sp*e);
     s.scale.setScalar((P.crash?1:.4)*(i?1+i%4:14)*(.6+e*(i?1.2:2)));s.material.opacity=Math.max(0,1-e/(i?3:.6))});
-  const M=MOTORS[$('motor').value],left=Math.max(0,1-impulse(M.curve,t)/r.I);
-  gtext.textContent=`Propellant left ${(left*100).toFixed(0)}%, ${show(M.prop*left,'mass')} ${unit('mass')}`;
+  const M=MOTORS[$('motor').value],left=t>=r.burn?0:(r.rows[Math.floor(t/.005)]?.p??0);
+  gtext.textContent=`Propellant left ${(left*100).toFixed(0)}%, ${show(r.prop*left,'mass')} ${unit('mass')}`;
   fill.style.width=left*100+'%';fill.style.background=left>.5?'#4cd964':left>.2?'#ffb547':'#ff5544';
   trail.geometry.setDrawRange(0,Math.min(401,Math.floor(t/P.time*400)+1));
   camera.position.set(Math.sin(phi)*Math.sin(theta),Math.cos(phi),Math.sin(phi)*Math.cos(theta)).multiplyScalar(done&&P.crash?Math.max(dist,35):dist).add(new THREE.Vector3(x.x,h+2,x.z));
@@ -351,7 +360,7 @@ addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
   wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 24`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 25`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
