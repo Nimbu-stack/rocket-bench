@@ -34,7 +34,7 @@ function path(r){ // simplified 3D flight: x east, h up, z south
         const err=cross(u,[0,1,0]),want=err.map((e,i)=>J*(40*e-10*om[i])),size=Math.hypot(...want),f=size>max?max/size:1;
         if(max>0){ctl=want.map(w=>w*f);defl=10*Math.min(1,size/max);om=om.map((o,i)=>o+ctl[i]/J*dt)}}
       if(fins.value==='manual'&&cn>2&&(cmd[1]||cmd[2])){const fp=project.parts.find(q=>q.type==='fins'),max=.5*rho*V*V*A*(cn-2)*Math.abs(fp.pos+fp.root/2-cg)*.052;
-        const k=cross(u,[cmd[1],0,cmd[2]]),l=Math.hypot(...k)||1;ctl=k.map(c=>c/l*max);defl=3;om=om.map((o,i)=>o+ctl[i]/J*dt)}
+        const k=cross(u,[cmd[1],0,cmd[2]]),l=Math.hypot(...k)||1;const mag=Math.min(1,Math.hypot(cmd[1],cmd[2]));ctl=k.map(c=>c/l*max*mag);defl=3*mag;om=om.map((o,i)=>o+ctl[i]/J*dt)}
       const du=cross(om,u);du.forEach((c,i)=>u[i]+=c*dt);const l=Math.hypot(...u);u.forEach((c,i)=>u[i]=c/l)}else{om=[0,0,0];ctl=[0,0,0];defl=0}
     t+=dt;if(t>.3&&p[1]<=0)break;
   }
@@ -46,7 +46,7 @@ const end=()=>P.time+(P.crash?3:0);
 const cut=document.createElement('button');cut.textContent='Cut parachute';$('restart').after(' ',cut);
 const wrap3=document.createElement('label'),inp3=document.createElement('input');inp3.type='number';inp3.value=270;
 const wrap4=document.createElement('label'),fins=document.createElement('select');let finMeshes=[];
-fins.append(new Option('Fixed fins','fixed'),new Option('Controllable fins (hold vertical, simulation only)','active'),new Option('Manual fins (use the buttons)','manual'));wrap4.append('Fin control',fins);
+fins.append(new Option('Fixed fins','fixed'),new Option('Controllable fins (hold vertical, simulation only)','active'),new Option('Manual fins (use the joystick)','manual'));wrap4.append('Fin control',fins);
 wrap3.append('Wind from (degrees: 0 north, 90 east, 180 south, 270 west)',inp3);
 const wrap=document.createElement('label'),cap=document.createElement('span'),inp=document.createElement('input');
 inp.type='number';inp.step='any';inp.inputMode='decimal';wrap.append(cap,inp);box.before(wrap);
@@ -203,7 +203,7 @@ btn.onclick=()=>{
 };
 $('restart').onclick=()=>{stop();t=0;cutT=Infinity,cmds=[];build(lastSim[0]);paint()};
 cut.onclick=()=>{cutT=t;build(lastSim[0]);paint()};
-const pad=document.createElement('div');pad.style.cssText='display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:8px 0;user-select:none;-webkit-user-select:none';
+const pad=document.createElement('div');pad.style.cssText='margin:8px 0;user-select:none;-webkit-user-select:none';
 function steer(x,z){
   if(!id||fins.value!=='manual')return;
   cmds=cmds.filter(c=>c[0]<t);cmds.push([t,x,z]);P=path(lastSim[0]);
@@ -211,17 +211,29 @@ function steer(x,z){
   for(let i=0;i<=400;i++){const q=P.rows[Math.floor(i/400*(P.rows.length-1))];a.setXYZ(i,q.x,q.h,q.z)}
   a.needsUpdate=true;trail.frustumCulled=false;buildAxis(...lastSim);
 }
-for(const [name,x,z] of [['▲ North',0,-1],['▼ South',0,1],['◀ West',-1,0],['East ▶',1,0]]){
-  const b=document.createElement('button');b.textContent=name;b.style.touchAction='none';
-  b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);steer(x,z)};b.onpointerup=b.onpointercancel=()=>steer(0,0);
-  b.oncontextmenu=e=>e.preventDefault();pad.append(b)}
+const stick=document.createElement('div'),knob=document.createElement('div');
+stick.style.cssText='position:relative;width:160px;height:160px;margin:12px auto;border-radius:50%;border:2px solid var(--line);background:var(--panel);touch-action:none';
+knob.style.cssText='position:absolute;left:50px;top:50px;width:56px;height:56px;border-radius:50%;background:var(--accent);pointer-events:none';
+for(const [text,pos] of [['N','top:2px;left:73px'],['S','bottom:2px;left:74px'],['W','left:6px;top:68px'],['E','right:7px;top:68px']]){const m=document.createElement('span');m.textContent=text;m.style.cssText='position:absolute;'+pos;stick.append(m)}
+stick.append(knob);pad.append(stick);
+let held=null,sent='0,0';
+function send(x,z){const q=v=>Math.round(v*4)/4,key=q(x)+','+q(z);if(key!==sent&&id){sent=key;steer(q(x),q(z))}}
+function move(e){
+  if(e.pointerId!==held)return;
+  const r=stick.getBoundingClientRect();let x=(e.clientX-r.left-r.width/2)/52,z=(e.clientY-r.top-r.height/2)/52;
+  const l=Math.hypot(x,z);if(l>1){x/=l;z/=l}
+  knob.style.transform=`translate(${x*50}px,${z*50}px)`;send(x,z);
+}
+const release=e=>{if(e.pointerId!==held)return;held=null;knob.style.transform='';send(0,0);sent='0,0'};
+stick.onpointerdown=e=>{held=e.pointerId;sent='0,0';stick.setPointerCapture(held);move(e)};
+stick.onpointermove=move;stick.onpointerup=stick.onpointercancel=release;stick.oncontextmenu=e=>e.preventDefault();
 box.after(pad);pad.hidden=true;
 fins.addEventListener('change',()=>{pad.hidden=fins.value!=='manual';if(!pad.hidden)$('speed').value='0.25'});
 const base=graphs;
 addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 15`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 16`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
