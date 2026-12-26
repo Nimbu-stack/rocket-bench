@@ -41,3 +41,24 @@ const enter=()=>{const q=project.sim||{cd:.6,delay:4,ccd:.8,scd:.12,rail:1};['cd
 $('save2').onclick=()=>$('save').onclick();
 addEventListener('hashchange',enter);enter();
 })();
+
+// One motor menu per stage, beside the main motor menu. Stage 1 fires first.
+(()=>{
+const box=document.createElement('div');$('motor').closest('label').after(box);
+function menus(){
+  const {s}=layout(),b=s.filter(q=>q.p.type==='booster').reverse(); // aftmost first
+  $('motor').closest('label').firstChild.textContent=b.length?`Stage ${b.length+1} motor (top)`:'Motor';
+  box.replaceChildren(...b.map((q,i)=>{
+    const l=document.createElement('label'),sel=document.createElement('select');
+    sel.append(...Object.keys(MOTORS).map(k=>new Option(k)));sel.value=MOTORS[q.p.motor]?q.p.motor:$('motor').value;
+    sel.onchange=()=>{q.p.motor=sel.value;$('motor').dispatchEvent(new Event('input'));menus()};
+    l.append(`Stage ${i+1} motor (booster)`,sel);
+    const end=i?b[i-1].x:1e9,mount=project.parts.find(p=>p.type==='mount'&&p.pos>=q.x-1e-6&&p.pos<end-1e-6);
+    const note=!mount?'No motor mount in this stage.':mount.dia-2*mount.thk<MOTORS[sel.value].dia-1e-4?'This motor is wider than this stage’s motor mount.':'';
+    if(note){const n=document.createElement('p');n.style.color='var(--accent)';n.textContent=note;l.append(n)}
+    return l}));
+}
+addEventListener('hashchange',()=>{if(location.hash==='#sim')menus()});
+$('motor').addEventListener('change',menus);
+if(location.hash==='#sim')menus();
+})();
