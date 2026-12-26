@@ -7,6 +7,8 @@ function run(){
   project.motor=$('motor').value;
   $('raillabel').textContent=`Launch rail length (${u().d[1]})`;
   const o={motor:project.motor,cd:+$('cd').value,delay:+$('delay').value,chuteCd:+$('ccd').value,streamerCd:+$('scd').value,rail};
+  project.sim={cd:o.cd,delay:o.delay,ccd:o.chuteCd,scd:o.streamerCd,rail};
+  $('graphs').replaceChildren();
   const bad=!(o.cd>0&&o.cd<=2&&o.delay>=0&&o.delay<=30&&o.chuteCd>0&&o.chuteCd<=2.5&&o.streamerCd>0&&o.streamerCd<=1&&rail>0&&rail<=10);
   if(bad||!project.parts.some(p=>STACK.includes(p.type))){$('out').textContent=bad?'Check the inputs: one is empty or out of range.':'Add a nose cone and body tube first.';return}
   const r=simulate(o),w=[...r.w],len=x=>x==null?'n/a':`${show(x)} ${unit()}`;
@@ -26,12 +28,14 @@ function run(){
   +'<h2>Flight</h2>'+table([['Liftoff mass',`${show(r.m0,'mass')} ${unit('mass')}`],['Total impulse',(r.I*u().f[0]).toFixed(1)+' '+u().f[1]+'·s'],['Average thrust',n(r.avg,'f')],['Burn time',r.burn+' s'],
    ...(f?[['Apogee',n(r.apogee,'d')],['Time to apogee',r.tApo.toFixed(1)+' s'],['Maximum velocity',n(r.vmax,'v')],['Maximum boost acceleration',n(r.amax,'a')],['Speed leaving rail',n(r.rail,'v')],['Speed at deployment',n(r.vDep,'v')],['Landing speed',n(r.land,'v')],['Flight duration',r.time.toFixed(1)+' s']]:[])])
   +(f?`<h2>Time samples</h2><div style="overflow-x:auto"><table><tr><th>s</th><th>Thrust ${u().f[1]}</th><th>Mass ${unit('mass')}</th><th>Alt ${u().d[1]}</th><th>Vel ${u().v[1]}</th><th>Acc ${u().a[1]}</th></tr>${r.rows.filter((_,i)=>i%step===0).map(x=>`<tr><td>${x.t.toFixed(1)}</td><td>${(x.F*u().f[0]).toFixed(1)}</td><td>${show(x.m,'mass')}</td><td>${(x.h*u().d[0]).toFixed(0)}</td><td>${(x.v*u().v[0]).toFixed(1)}</td><td>${(x.a*u().a[0]).toFixed(1)}</td></tr>`).join('')}</table></div>`:'');
+  graphs(r,u());
 }
 const syncRail=()=>$('rail').value=+(rail*u().d[0]).toFixed(2);
 $('motor').append(...Object.keys(MOTORS).map(k=>new Option(k)));
 ['motor','cd','delay','ccd','scd'].forEach(i=>$(i).addEventListener('input',run));
 $('rail').oninput=()=>{rail=$('rail').value/u().d[0];run()};
 $('units').addEventListener('click',()=>{syncRail();run()});
-const enter=()=>{if(MOTORS[project.motor])$('motor').value=project.motor;syncRail();run()};
+const enter=()=>{const q=project.sim||{cd:.6,delay:4,ccd:.8,scd:.12,rail:1};['cd','delay','ccd','scd'].forEach(i=>$(i).value=q[i]);rail=q.rail;if(MOTORS[project.motor])$('motor').value=project.motor;syncRail();run()};
+$('save2').onclick=()=>$('save').onclick();
 addEventListener('hashchange',enter);enter();
 })();
