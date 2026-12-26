@@ -59,7 +59,7 @@ function draw(){
       :`M${at(0,0)}L${at(p.sweep,p.span)}${p.shape==='trapezoidal'?'L'+at(p.sweep+p.tip,p.span):''}L${at(p.root,0)}`}}
     else if(p.type==='lug')d=rect(p.pos,-rAt(p.pos)-p.dia,p.len,p.dia);
     else{const soft=p.type==='chute'||p.type==='streamer',w=soft?(p.type==='chute'?p.len:.05):p.len,h=soft?rAt(p.pos)*1.4:p.dia;d=rect(p.pos,-h/2,w,h);dash='stroke-dasharray="4 3"'}
-    return `<path d="${d}" fill="none" stroke="${p.id===sel?'#ffb547':'#e6eef5'}" stroke-width="${p.id===sel?2.5:1}" ${dash}/>`;
+    return `<path d="${d}" data-id="${p.id}" fill="transparent" stroke="${p.id===sel?'#ffb547':'#e6eef5'}" stroke-width="${p.id===sel?2.5:1}" ${dash}/>`;
   }).join('');
   document.querySelectorAll('.draw').forEach(e=>e.innerHTML=out);
 }
@@ -82,11 +82,11 @@ function render(){
   draw();
 }
 function field(p,key){
-  const l=document.createElement('label'),opts=key==='motor'?Object.keys(MOTORS):key==='mat'?Object.keys(p.type==='chute'||p.type==='streamer'?SOFT:MAT):key==='shape'?(p.type==='nose'?['ogive','conical','elliptical']:['trapezoidal','triangular','elliptical']):null;
+  const l=document.createElement('div');l.className='field';const opts=key==='motor'?Object.keys(MOTORS):key==='mat'?Object.keys(p.type==='chute'||p.type==='streamer'?SOFT:MAT):key==='shape'?(p.type==='nose'?['ogive','conical','elliptical']:['trapezoidal','triangular','elliptical']):null;
   const i=document.createElement(opts?'select':'input');
   l.append(LABEL[key]+(opts||!unit(key)?'':` (${unit(key)})`),i);
   if(opts){i.append(...opts.map(o=>new Option(o)));i.value=p[key];i.onchange=()=>{p[key]=i.value;fill()}}
-  else{i.type='number';i.step='any';i.inputMode='decimal';i.value=p[key]==null?'':show(p[key],key);
+  else{if(key!=='mass'){const row=steppers(i,key);l.append(row)}i.type='number';i.step='any';i.inputMode='decimal';i.value=p[key]==null?'':show(p[key],key);
     i.oninput=()=>{const v=i.value===''?null:i.value/factor(key);
       let ok=v===null?key==='mass':v>=0&&v<=(key==='mass'||key==='cargo'?20:5);
       if(ok&&['len','dia','thk','root','span','width'].includes(key))ok=v>=.0001;
@@ -103,10 +103,16 @@ function fill(){
   const p=project.parts.find(p=>p.id===sel),ed=$('editor');ed.replaceChildren();
   if(p){
     const h=document.createElement('h2');h.textContent=NAMES[p.type];
-    ed.append(h,...[...Object.keys(DEF[p.type]).filter(k=>k!=='mat'&&!(k==='tip'&&p.shape!=='trapezoidal')&&!(k==='sweep'&&p.shape==='elliptical')),'mat','mass'].map(k=>field(p,k)));
+    const keys=Object.keys(DEF[p.type]).filter(k=>k!=='mat'&&k!=='thk'&&!(k==='tip'&&p.shape!=='trapezoidal')&&!(k==='sweep'&&p.shape==='elliptical'));
+    const more=document.createElement('details'),sum=document.createElement('summary');sum.textContent='More options (material, thickness, weight)';
+    more.open=advanced;more.ontoggle=()=>advanced=more.open;
+    more.append(sum,...[...('thk' in DEF[p.type]?['thk']:[]),'mat','mass'].map(k=>field(p,k)));
+    ed.append(h,...keys.map(k=>field(p,k)),more);
     const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;ed.append(b,' ')};
     const move=d=>()=>{const a=project.parts,i=a.indexOf(p);let j=i+d;while(a[j]&&!STACK.includes(a[j].type))j+=d;if(a[j]){[a[i],a[j]]=[a[j],a[i]];fill()}};
     if(STACK.includes(p.type)){btn('Move forward',move(-1));btn('Move aft',move(1))}
+    if(p.type==='fins'||p.type==='mount')btn('Move to tail',()=>{const {s,L}=layout(),next=s.find(q=>q.p.type==='booster'&&q.x>p.pos+1e-6);p.pos=Math.max(0,(next?next.x:L)-(p.type==='fins'?p.root:p.len));fill()});
+    if(p.type==='nose'||p.type==='body'||p.type==='payload')btn('Same width for all sections',()=>{project.parts.forEach(q=>{if(STACK.includes(q.type))q.dia=p.dia});fill()});
     btn('Remove',()=>{const x=p.type==='booster'?layout().s.find(q=>q.p===p).x:1e9;project.parts=project.parts.filter(q=>q!==p&&!(q.pos>=x-1e-6));fill()});
   }
   render();
@@ -126,6 +132,33 @@ stageBtn.onclick=()=>{
   if(project.parts.filter(p=>p.type==='booster').length>=2){toast('Three stages is the limit');return}
   const {L,D}=layout(),b=make('booster'),fin=make('fins'),m=make('mount');b.dia=D||b.dia;fin.pos=L+b.len-fin.root;m.pos=L+b.len-m.len;
   project.parts.push(b,fin,m);sel=b.id;fill()};
+// Stepper buttons beside every number
+let advanced=false;
+function steppers(i,key){
+  const row=document.createElement('div');row.className='step';
+  const size=()=>key==='count'?1:key==='thk'?(imperial?.005:.1):key==='dia'?(imperial?.05:1):(imperial?.25:5);
+  const b=(t,d)=>{const x=document.createElement('button');x.textContent=t;x.setAttribute('aria-label',(d<0?'Less ':'More ')+LABEL[key]);
+    x.onclick=()=>{i.value=+Math.max(0,Number(i.value)+d*size()).toFixed(3);i.dispatchEvent(new Event('input'))};return x};
+  row.append(b('−',-1),i,b('+',1));return row;
+}
+// Ready-made starting points
+function ready(kind){
+  if(!confirm('Replace the current design? Unsaved changes will be lost.'))return;
+  project=fresh();
+  const [n,body,fin,mount,chute,lug]=project.parts;
+  project.motor=kind==='Large'?'DEMO-L (fictional)':'DEMO-S (fictional)';
+  if(kind==='Large'){project.name='Large rocket';project.motor='DEMO-L (fictional)';
+    Object.assign(n,{len:.16,dia:.054});Object.assign(body,{len:.45,dia:.054,thk:.0012});Object.assign(fin,{pos:.5,root:.11,tip:.055,span:.072,sweep:.048});Object.assign(mount,{pos:.49,len:.11,dia:.0305});chute.dia=.45}
+  if(kind==='Two-stage'){project.name='Two-stage rocket';const x=n.len+body.len,b=make('booster'),f=make('fins'),m=make('mount');f.pos=x+b.len-f.root;m.pos=x+b.len-m.len;project.parts.push(b,f,m)}
+  if(kind==='Small')project.name='Small rocket';
+  sel=project.parts[0].id;fill();toast(project.name+' loaded');
+}
+const starts=document.createElement('p');starts.append('Start with: ');
+for(const k of ['Small','Large','Two-stage']){const b=document.createElement('button');b.textContent=k;b.onclick=()=>ready(k);starts.append(b,' ')}
+$('parts').before(starts);
+const hint=document.createElement('p');hint.className='note';hint.textContent='Tap a part in the drawing or the list to change it.';$('parts').before(hint);
+$('type').closest('label').before($('editor'));
+document.querySelector('#designer .draw').onclick=e=>{const id=Number(e.target.dataset.id);if(id){sel=id;fill()}};
 $('name').oninput=()=>{project.name=$('name').value.trim()||'Untitled rocket';render()};
 // Storage
 const open=new Promise((res,rej)=>{const r=indexedDB.open('rocketbench',1);
