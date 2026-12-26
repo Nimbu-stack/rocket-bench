@@ -27,7 +27,7 @@ function stop(){cancelAnimationFrame(id);id=0;btn.textContent='Launch'}
 function frame(now){
   if(location.hash!=='#sim'){stop();return}
   const r=lastSim[0];
-  t=Math.min(r.time,t+Math.min(.1,(now-last)/1000)*+$('speed').value);last=now;paint();
+  t=Math.min(r.time,t+Math.max(0,Math.min(.1,(now-last)/1000))*+$('speed').value);last=now;paint();
   if(t<r.time)id=requestAnimationFrame(frame);else stop();
 }
 btn.onclick=()=>{
