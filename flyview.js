@@ -5,6 +5,8 @@ function paint(){
   const [r,u]=lastSim,W=cv.clientWidth,H=360,q=devicePixelRatio||1;
   if(!W)return;
   cv.width=W*q;cv.height=H*q;c.scale(q,q);c.font='13px Barlow,sans-serif';
+  if(!flies(r)){c.fillStyle='#ffb547';
+    ['This design cannot fly on this motor.',`Liftoff mass: ${show(r.m0,'mass')} ${unit('mass')}.`,'Choose a stronger motor, or reduce mass','in the Design tab.'].forEach((s,i)=>c.fillText(s,10,30+i*20));return}
   const x=r.rows[Math.min(r.rows.length-1,Math.floor(t/.005))],ground=H-20,top=70;
   const y=ground-Math.max(0,x.h)/r.apogee*(ground-top),mid=W/2;
   const open=r.rec>0&&t>=r.burn+Number($('delay').value),done=t>=r.time-.01;
@@ -37,6 +39,8 @@ btn.onclick=()=>{
   btn.textContent='Pause';last=performance.now();id=requestAnimationFrame(frame);
 };
 $('restart').onclick=()=>{stop();t=0;paint()};
+const flies=r=>r.liftoff&&r.apogee>=2;
 const base=graphs;
-graphs=(r,u)=>{base(r,u);if(!r)return;stop();t=0;$('fly').hidden=!r.liftoff;if(r.liftoff)paint()};
+addEventListener('error',e=>toast('App error: '+e.message));
+graphs=(r,u)=>{base(r,u);if(!r)return;stop();t=0;$('fly').hidden=false;btn.disabled=$('restart').disabled=!flies(r);paint()};
 })();
