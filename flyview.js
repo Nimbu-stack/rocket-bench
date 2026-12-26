@@ -25,6 +25,22 @@ function buildAxis(r,u){
     const s=label(`${+(i*step).toFixed(1)} ${u.d[1]}`);s.position.set(x,4,0);axis.add(s)}
   const name=label('X axis');name.position.set(len,8,0);axis.add(name);
 }
+const gauge=document.createElement('div'),fill=document.createElement('div'),gtext=document.createElement('span'),bar=document.createElement('div');
+gauge.style.cssText='position:absolute;left:8px;right:8px;bottom:8px;pointer-events:none;color:#fff;text-shadow:0 1px 3px #000';
+bar.style.cssText='height:12px;background:#0008;border:1px solid #fff;border-radius:6px;overflow:hidden';fill.style.cssText='height:100%';
+bar.append(fill);gauge.append(gtext,bar);box.append(gauge);
+let soft,inner,glow,smoke=[],clouds;
+function tex(w,h,paint){const cv=document.createElement('canvas');cv.width=w;cv.height=h;paint(cv.getContext('2d'));return new THREE.CanvasTexture(cv)}
+function puff(parent,color,opacity,add){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:soft,color,opacity,transparent:true,depthWrite:false,blending:add?THREE.AdditiveBlending:THREE.NormalBlending}));parent.add(s);return s}
+function scenery(){
+  scene.background=tex(4,256,c=>{const g=c.createLinearGradient(0,0,0,256);g.addColorStop(0,'#0b3d7a');g.addColorStop(.6,'#5d9bd6');g.addColorStop(1,'#d8ecf8');c.fillStyle=g;c.fillRect(0,0,4,256)});
+  scene.fog=new THREE.Fog(0xb9d3e8,200,1800);
+  soft=tex(64,64,c=>{const g=c.createRadialGradient(32,32,2,32,32,32);g.addColorStop(0,'#fff');g.addColorStop(.5,'#fff9');g.addColorStop(1,'#fff0');c.fillStyle=g;c.fillRect(0,0,64,64)});
+  mesh(new THREE.CylinderGeometry(3,3.3,.3,32),0x6b6b6b,scene).position.y=.15;
+  for(let i=0;i<150;i++){const a=i*2.4,d=22+(i*37%170),x=Math.cos(a)*d,z=Math.sin(a)*d,k=.7+(i%5)*.2;if(Math.abs(z)<12)continue;
+    mesh(new THREE.CylinderGeometry(.25,.35,2,6),0x5b3a22,scene).position.set(x,1,z);
+    const t=mesh(new THREE.ConeGeometry(1.7*k,5*k,8),i%3?0x2f6b35:0x3d7d3a,scene);t.position.set(x,2+2.5*k,z)}
+}
 const flies=r=>r.liftoff&&r.apogee>=2;
 const mesh=(g,color,parent,basic)=>{const m=new THREE.Mesh(g,new(basic?THREE.MeshBasicMaterial:THREE.MeshStandardMaterial)({color,side:THREE.DoubleSide}));parent.add(m);return m};
 function setup(){
@@ -35,6 +51,7 @@ function setup(){
   camera=new THREE.PerspectiveCamera(45,1,.1,20000);
   const sun=new THREE.DirectionalLight(0xffffff,.7);sun.position.set(3,5,4);
   scene.add(sun,new THREE.HemisphereLight(0xffffff,0x334433,.7));
+  scenery();
   mesh(new THREE.PlaneGeometry(4000,4000),0x3c6b45,scene).rotation.x=-Math.PI/2;
   const grid=new THREE.GridHelper(400,80,0x9fc0a0,0x598760);grid.position.y=.05;scene.add(grid);
   mesh(new THREE.CylinderGeometry(.05,.05,5,8),0x888888,scene).position.set(-.8,2.5,0);
@@ -53,7 +70,10 @@ function setup(){
 }
 function drop(o){if(!o)return;scene.remove(o);o.traverse(m=>{if(!m.isSprite)m.geometry?.dispose();m.material?.map?.dispose();m.material?.dispose()})}
 function build(r){
-  [rocket,chute,trail,marks].forEach(drop);
+  [rocket,chute,trail,marks,clouds].forEach(drop);
+  clouds=new THREE.Group();scene.add(clouds);
+  for(let i=0;i<60;i++){const a=i*2.4,d=60+(i*53%240),s=puff(clouds,0xffffff,.75);s.position.set(Math.cos(a)*d,r.apogee*(.25+(i*29%100)/100),Math.sin(a)*d);s.scale.set(30+i%7*6,12+i%4*3,1)}
+  smoke=[...Array(90)].map(()=>puff(clouds,0xe8e8e8,0));
   const {s,L}=layout(),k=4/L;
   rocket=new THREE.Group();scene.add(rocket);
   const body=new THREE.Group();body.scale.setScalar(k);body.position.y=-2;rocket.add(body);
@@ -69,9 +89,11 @@ function build(r){
     for(let i=0;i<p.count;i++){const m=mesh(i?geo.clone():geo,0xf2c14e,body);m.position.y=L-p.pos;m.rotation.y=2*Math.PI*i/p.count}
   }
   flame=mesh(new THREE.ConeGeometry(.22,1.6,16),0xffb547,rocket,true);flame.rotation.x=Math.PI;
+  inner=mesh(new THREE.ConeGeometry(.11,1,12),0xfff6c0,rocket,true);inner.rotation.x=Math.PI;
+  glow=puff(rocket,0xff8a20,.9,true);
   chute=new THREE.Group();scene.add(chute);
   if(project.parts.some(p=>p.type==='chute')){
-    mesh(new THREE.SphereGeometry(2,24,12,0,Math.PI*2,0,Math.PI/2),0xf08ab0,chute).position.y=5;
+    for(let i=0;i<12;i++)mesh(new THREE.SphereGeometry(2,4,12,i*Math.PI/6,Math.PI/6,0,Math.PI/2),i%2?0xffffff:0xe63946,chute).position.y=5;
     const v=[];for(let i=0;i<8;i++){const a=i*Math.PI/4;v.push(0,2,0,2*Math.cos(a),5,2*Math.sin(a))}
     chute.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(v,3)),new THREE.LineBasicMaterial()));
   }else mesh(new THREE.PlaneGeometry(.5,5),0xf08ab0,chute).position.y=4.5;
@@ -88,6 +110,15 @@ function paint(){
   const dx=drift(r,t);rocket.position.set(dx,h+2,0);rocket.rotation.z=!open&&x.v<0&&!done?Math.PI:0;
   flame.visible=x.F>0;flame.scale.y=.7+Math.min(1,x.F/20)+.2*Math.sin(t*60);flame.position.y=-2-.8*flame.scale.y;
   chute.visible=open&&!done;chute.position.set(dx,h+2,0);
+  inner.visible=glow.visible=flame.visible;inner.scale.y=flame.scale.y;inner.position.y=-2-.5*flame.scale.y;
+  glow.position.y=-2.4;glow.scale.setScalar(1.6+.4*Math.sin(t*47));
+  chute.rotation.z=open?.07*Math.sin(t*2.2):0;if(open&&!done)rocket.rotation.z=chute.rotation.z*1.8;
+  smoke.forEach((s,i)=>{const born=i/smoke.length*r.burn,age=t-born;s.visible=age>0&&age<8;if(!s.visible)return;
+    const y=r.rows[Math.min(r.rows.length-1,Math.floor(born/.005))].h;
+    s.position.set(Math.sin(i*7)*age*.4,Math.max(.5,y-1),Math.cos(i*5)*age*.4);s.scale.setScalar(1.5+age*1.6);s.material.opacity=.65*(1-age/8)});
+  const M=MOTORS[$('motor').value],left=Math.max(0,1-impulse(M.curve,t)/r.I);
+  gtext.textContent=`Propellant left ${(left*100).toFixed(0)}%, ${show(M.prop*left,'mass')} ${unit('mass')}`;
+  fill.style.width=left*100+'%';fill.style.background=left>.5?'#4cd964':left>.2?'#ffb547':'#ff5544';
   trail.geometry.setDrawRange(0,Math.min(401,Math.floor(t/r.time*400)+1));
   camera.position.set(Math.sin(phi)*Math.sin(theta),Math.cos(phi),Math.sin(phi)*Math.cos(theta)).multiplyScalar(dist).add(rocket.position);
   camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(dx,h+3,0);
@@ -116,6 +147,7 @@ graphs=(r,u)=>{
   cap.textContent=`Wind speed for animation (${u.v[1]})`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
+  gauge.hidden=!ok;
   if(!flies(r)){hud.textContent=`This design cannot fly on this motor.\nLiftoff mass: ${show(r.m0,'mass')} ${unit('mass')}.\nChoose a stronger motor or reduce mass.`;return}
   if(!ok)return;
   renderer.setSize(box.clientWidth,420);camera.aspect=box.clientWidth/420;camera.updateProjectionMatrix();
