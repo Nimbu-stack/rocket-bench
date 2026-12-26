@@ -25,7 +25,8 @@ function path(r){ // simplified 3D flight: x east, h up, z south
     if(!free&&Math.hypot(...p)>=Math.max(rail,.01)){free=true;om=[0,0,-.05]}
     const rel=v.map((c,i)=>c-(free?W[i]:0)),V=Math.hypot(...rel),along=rel[0]*u[0]+rel[1]*u[1]+rel[2]*u[2];
     const wn=rel.map((c,i)=>free&&!open?c-along*u[i]:0),kn=.5*rho*V*A*cn,kd=.5*rho*V*(cd*A+(open?r.rec:0));
-    const acc=u.map((c,i)=>(F*c-kn*wn[i])/m-(i===1?9.80665:0));
+    const stall=Math.min(1,.17*V/(Math.hypot(...wn)||1));
+    const acc=u.map((c,i)=>(F*c-kn*stall*wn[i])/m-(i===1?9.80665:0));
     if(!free){const f=Math.max(0,acc[0]*u[0]+acc[1]*u[1]+acc[2]*u[2]);u.forEach((c,i)=>acc[i]=f*c)}
     for(let i=0;i<3;i++){v[i]=(free?W[i]:0)+(rel[i]+acc[i]*dt)/(1+kd*dt/m);p[i]+=v[i]*dt}
     if(free&&!open){const tq=cross(u,wn);om=om.map((o,i)=>Math.max(-30,Math.min(30,o+(kn*s*tq[i]-kn*(r.L/3)**2*o)/J*dt)));
@@ -33,7 +34,7 @@ function path(r){ // simplified 3D flight: x east, h up, z south
       if(fins.value==='active'&&cn>2){const fp=project.parts.find(q=>q.type==='fins'),arm=Math.abs(fp.pos+fp.root/2-cg),max=.5*rho*V*V*A*(cn-2)*arm*.175;
         const err=cross(u,[0,1,0]),want=err.map((e,i)=>J*(40*e-10*om[i])),size=Math.hypot(...want),f=size>max?max/size:1;
         if(max>0){ctl=want.map(w=>w*f);defl=10*Math.min(1,size/max);om=om.map((o,i)=>o+ctl[i]/J*dt)}}
-      if(fins.value==='manual'&&cn>2&&(cmd[1]||cmd[2])){const fp=project.parts.find(q=>q.type==='fins'),max=.5*rho*V*V*A*(cn-2)*Math.abs(fp.pos+fp.root/2-cg)*.052;
+      if(fins.value==='manual'&&F>0&&cn>2&&(cmd[1]||cmd[2])){const fp=project.parts.find(q=>q.type==='fins'),max=.5*rho*V*V*A*(cn-2)*Math.abs(fp.pos+fp.root/2-cg)*.052;
         const k=cross(u,[cmd[1],0,cmd[2]]),l=Math.hypot(...k)||1;const mag=Math.min(1,Math.hypot(cmd[1],cmd[2]));ctl=k.map(c=>c/l*max*mag);defl=3*mag;om=om.map((o,i)=>o+ctl[i]/J*dt)}
       const du=cross(om,u);du.forEach((c,i)=>u[i]+=c*dt);const l=Math.hypot(...u);u.forEach((c,i)=>u[i]=c/l)}else{om=[0,0,0];ctl=[0,0,0];defl=0}
     t+=dt;if(t>.3&&p[1]<=0)break;
@@ -136,12 +137,10 @@ function setup(){
   try{renderer=new THREE.WebGLRenderer({antialias:true})}catch{hud.textContent='3D needs WebGL and the Three.js library. Go online once, then reload.';return false}
   renderer.setPixelRatio(Math.min(devicePixelRatio,2));box.prepend(renderer.domElement);
   scene=new THREE.Scene();scene.background=new THREE.Color(0x3f6f9f);
-  camera=new THREE.PerspectiveCamera(45,1,.1,20000);
+  camera=new THREE.PerspectiveCamera(45,1,1,20000);
   renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
   soft=tex(64,64,c=>{const g=c.createRadialGradient(32,32,2,32,32,32);g.addColorStop(0,'#fff');g.addColorStop(.5,'#fff9');g.addColorStop(1,'#fff0');c.fillStyle=g;c.fillRect(0,0,64,64)});
   scenery();
-  mesh(new THREE.PlaneGeometry(4000,4000),0x3c6b45,scene).rotation.x=-Math.PI/2;
-  const grid=new THREE.GridHelper(400,80,0x9fc0a0,0x598760);grid.position.y=.05;scene.add(grid);
   mesh(new THREE.CylinderGeometry(.05,.05,5,8),0x888888,scene).position.set(-.8,2.5,0);
   const pts=new Map();
   box.onpointerdown=e=>{box.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY])};
@@ -276,7 +275,7 @@ const base=graphs;
 addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 17`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 18`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
