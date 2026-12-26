@@ -28,7 +28,7 @@ function stability(){
       const n=(1+R/(S+R))*4*f.count*(S/d)**2/(1+Math.sqrt(1+(2*mid/(cr+ct))**2));
       cn+=n;cm+=n*(f.pos+xs*(cr+2*ct)/(3*(cr+ct))+(cr+ct-cr*ct/(cr+ct))/6)}
   }
-  return{L,D,m,mx,cp:cn?cm/cn:null,w};
+  return{L,D,m,mx,cp:cn?cm/cn:null,cn,w};
 }
 function simulate(o){
   const M=MOTORS[o.motor],st=stability(),c=M.curve,I=impulse(c),burn=c.at(-1)[0];

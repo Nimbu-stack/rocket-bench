@@ -6,9 +6,33 @@ $('sky').replaceWith(box);box.append(hud);
 let renderer,scene,camera,rocket,flame,chute,trail,marks,t=0,last=0,id=0,theta=.2,phi=1.45,dist=14;
 let axis,wind=3; // m/s, used by the animation only
 const openT=r=>r.burn+Number($('delay').value);
-const drift=(r,time)=>r.rec>0?wind*Math.max(0,Math.min(time,r.time)-openT(r)):0;
+let P,angle=0; // degrees from vertical, toward downwind
+function path(r){ // 2D pitch-plane flight: x downwind, h up, th = tilt from vertical
+  const M=MOTORS[$('motor').value],A=Math.PI*r.D**2/4,cd=Number($('cd').value),rail=r.rail==null?0:Number($('rail').value)/(imperial?3.28084:1);
+  const cg=(r.cg0+r.cg1)/2,s=r.cp==null?-r.D:r.cp-cg,cn=r.cn||2;
+  let J=0;for(const p of project.parts){const at=centroid(p,layout().s.find(q=>q.p===p)?.x);J+=mass(p)*((at-cg)**2+(p.len||p.root||0)**2/12)}
+  J+=M.total*((r.L-M.len/2-cg)**2+M.len**2/12);
+  const dt=.002,rows=[];let t=0,x=0,h=0,vx=0,vy=0,th=angle*Math.PI/180,om=0,top=0,free=false;
+  for(let n=0;n<500000;n++){
+    const F=thrust(M.curve,t),m=r.m0-M.prop*impulse(M.curve,t)/r.I,rho=1.225*Math.pow(Math.max(.1,1-.0065*h/288.15),4.256);
+    const open=r.rec>0&&t>=openT(r),wx=vx-wind,V=Math.hypot(wx,vy),ux=Math.sin(th),uy=Math.cos(th);
+    if(n%5===0)rows.push({t,F,h,x,v:vy,th});
+    if(!free&&Math.hypot(x,h)>=Math.max(rail,.01)){free=true;om=.05}
+    const wn=free&&!open?wx*uy-vy*ux:0,kn=.5*rho*V*A*cn,kd=.5*rho*V*(cd*A+(open?r.rec:0));
+    let ax=(F*ux-kn*wn*uy)/m,ay=(F*uy+kn*wn*ux)/m-9.80665;
+    if(!free){const a=Math.max(0,ax*ux+ay*uy);ax=a*ux;ay=a*uy}
+    const q=1+kd*dt/m;vx=wind*(free?1:0)+((free?wx:vx)+ax*dt)/q;vy=(vy+ay*dt)/q;
+    if(free&&!open){om+=(kn*s*wn-kn*(r.L/3)**2*om)/J*dt;om=Math.max(-30,Math.min(30,om));th+=om*dt}
+    x+=vx*dt;h+=vy*dt;t+=dt;top=Math.max(top,h);
+    if(t>.3&&h<=0)break;
+  }
+  return{rows,time:t,top,min:Math.min(0,...rows.map(q=>q.x)),max:Math.max(0,...rows.map(q=>q.x))};
+}
+const at=time=>P.rows[Math.max(0,Math.min(P.rows.length-1,Math.floor(time/.01)))];
 const wrap=document.createElement('label'),cap=document.createElement('span'),inp=document.createElement('input');
 inp.type='number';inp.step='any';inp.inputMode='decimal';wrap.append(cap,inp);box.before(wrap);
+const wrap2=document.createElement('label'),inp2=document.createElement('input');inp2.type='number';inp2.value=0;
+wrap2.append('Launch angle from vertical (0 to 20°, downwind)',inp2);box.before(wrap2);
 function label(text){
   const cv=document.createElement('canvas');cv.width=192;cv.height=48;const c=cv.getContext('2d');
   c.font='bold 30px sans-serif';c.textAlign='center';c.lineWidth=5;c.strokeText(text,96,34);c.fillStyle='#fff';c.fillText(text,96,34);
@@ -17,13 +41,13 @@ function label(text){
 }
 function buildAxis(r,u){
   drop(axis);axis=new THREE.Group();scene.add(axis);
-  const span=Math.max(50,drift(r,r.time))*u.d[0],p=10**Math.floor(Math.log10(span/4));
-  const step=[1,2,5,10].map(m=>m*p).find(v=>v>=span/4),n=Math.ceil(span/step),len=n*step/u.d[0];
-  mesh(new THREE.BoxGeometry(len,.4,.4),0xff5544,axis,true).position.set(len/2,.3,0);
-  for(let i=0;i<=n;i++){const x=i*step/u.d[0];
+  const span=Math.max(50,P.max-P.min)*u.d[0],p=10**Math.floor(Math.log10(span/4));
+  const step=[1,2,5,10].map(m=>m*p).find(v=>v>=span/4),n=Math.ceil(span/step),len=n*step/u.d[0],x0=Math.floor(P.min*u.d[0]/step)*step/u.d[0];
+  mesh(new THREE.BoxGeometry(len,.4,.4),0xff5544,axis,true).position.set(x0+len/2,.3,0);
+  for(let i=0;i<=n;i++){const x=x0+i*step/u.d[0];
     mesh(new THREE.BoxGeometry(.4,3,.4),0xff5544,axis,true).position.set(x,1.5,0);
-    const s=label(`${+(i*step).toFixed(1)} ${u.d[1]}`);s.position.set(x,4,0);axis.add(s)}
-  const name=label('X axis');name.position.set(len,8,0);axis.add(name);
+    const s=label(`${+(x*u.d[0]).toFixed(0)} ${u.d[1]}`);s.position.set(x,4,0);axis.add(s)}
+  const name=label('X axis');name.position.set(x0+len,8,0);axis.add(name);
 }
 const gauge=document.createElement('div'),fill=document.createElement('div'),gtext=document.createElement('span'),bar=document.createElement('div');
 gauge.style.cssText='position:absolute;left:8px;right:8px;bottom:8px;pointer-events:none;color:#fff;text-shadow:0 1px 3px #000';
@@ -74,6 +98,7 @@ function build(r){
   clouds=new THREE.Group();scene.add(clouds);
   for(let i=0;i<60;i++){const a=i*2.4,d=60+(i*53%240),s=puff(clouds,0xffffff,.75);s.position.set(Math.cos(a)*d,r.apogee*(.25+(i*29%100)/100),Math.sin(a)*d);s.scale.set(30+i%7*6,12+i%4*3,1)}
   smoke=[...Array(90)].map(()=>puff(clouds,0xe8e8e8,0));
+  P=path(r);
   const {s,L}=layout(),k=4/L;
   rocket=new THREE.Group();scene.add(rocket);
   const body=new THREE.Group();body.scale.setScalar(k);body.position.y=-2;rocket.add(body);
@@ -97,45 +122,44 @@ function build(r){
     const v=[];for(let i=0;i<8;i++){const a=i*Math.PI/4;v.push(0,2,0,2*Math.cos(a),5,2*Math.sin(a))}
     chute.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(v,3)),new THREE.LineBasicMaterial()));
   }else mesh(new THREE.PlaneGeometry(.5,5),0xf08ab0,chute).position.y=4.5;
-  const path=[];for(let i=0;i<=400;i++){const x=r.rows[Math.floor(i/400*(r.rows.length-1))];path.push(drift(r,x.t),Math.max(0,x.h),0)}
-  trail=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(path,3)),new THREE.LineBasicMaterial({color:0xdddddd}));scene.add(trail);
+  const pts=[];for(let i=0;i<=400;i++){const x=P.rows[Math.floor(i/400*(P.rows.length-1))];pts.push(x.x,Math.max(0,x.h),0)}
+  trail=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(pts,3)),new THREE.LineBasicMaterial({color:0xdddddd}));scene.add(trail);
   buildAxis(r,lastSim[1]);
   marks=new THREE.Group();scene.add(marks); // a ring every tenth of apogee shows speed
   for(let i=1;i<=10;i++){const m=mesh(new THREE.TorusGeometry(6,.08,6,48),i===10?0xffb547:0xbcd4ea,marks,true);m.rotation.x=Math.PI/2;m.position.y=r.apogee*i/10}
 }
 function paint(){
   if(!renderer||!rocket)return;
-  const [r,u]=lastSim,x=r.rows[Math.max(0,Math.min(r.rows.length-1,Math.floor(t/.005)))],done=t>=r.time-.01;
+  const [r,u]=lastSim,x=at(t),done=t>=P.time-.02;
   const h=Math.max(0,x.h),open=r.rec>0&&t>=r.burn+Number($('delay').value);
-  const dx=drift(r,t);rocket.position.set(dx,h+2,0);rocket.rotation.z=!open&&x.v<0&&!done?Math.PI:0;
+  const dx=x.x;rocket.position.set(dx,h+2,0);rocket.rotation.z=open?0:-x.th;
   flame.visible=x.F>0;flame.scale.y=.7+Math.min(1,x.F/20)+.2*Math.sin(t*60);flame.position.y=-2-.8*flame.scale.y;
   chute.visible=open&&!done;chute.position.set(dx,h+2,0);
   inner.visible=glow.visible=flame.visible;inner.scale.y=flame.scale.y;inner.position.y=-2-.5*flame.scale.y;
   glow.position.y=-2.4;glow.scale.setScalar(1.6+.4*Math.sin(t*47));
   chute.rotation.z=open?.07*Math.sin(t*2.2):0;if(open&&!done)rocket.rotation.z=chute.rotation.z*1.8;
   smoke.forEach((s,i)=>{const born=i/smoke.length*r.burn,age=t-born;s.visible=age>0&&age<8;if(!s.visible)return;
-    const y=r.rows[Math.min(r.rows.length-1,Math.floor(born/.005))].h;
-    s.position.set(Math.sin(i*7)*age*.4,Math.max(.5,y-1),Math.cos(i*5)*age*.4);s.scale.setScalar(1.5+age*1.6);s.material.opacity=.65*(1-age/8)});
+    const q=at(born),y=q.h;
+    s.position.set(q.x+Math.sin(i*7)*age*.4,Math.max(.5,y-1),Math.cos(i*5)*age*.4);s.scale.setScalar(1.5+age*1.6);s.material.opacity=.65*(1-age/8)});
   const M=MOTORS[$('motor').value],left=Math.max(0,1-impulse(M.curve,t)/r.I);
   gtext.textContent=`Propellant left ${(left*100).toFixed(0)}%, ${show(M.prop*left,'mass')} ${unit('mass')}`;
   fill.style.width=left*100+'%';fill.style.background=left>.5?'#4cd964':left>.2?'#ffb547':'#ff5544';
-  trail.geometry.setDrawRange(0,Math.min(401,Math.floor(t/r.time*400)+1));
+  trail.geometry.setDrawRange(0,Math.min(401,Math.floor(t/P.time*400)+1));
   camera.position.set(Math.sin(phi)*Math.sin(theta),Math.cos(phi),Math.sin(phi)*Math.cos(theta)).multiplyScalar(dist).add(rocket.position);
   camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(dx,h+3,0);
   renderer.render(scene,camera);
   const phase=done?'Landed':x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':'Falling';
-  hud.textContent=`${phase}   t ${t.toFixed(1)} s\nAltitude ${(h*u.d[0]).toFixed(0)} ${u.d[1]}   vertical speed ${(Math.abs(x.v)*u.v[0]).toFixed(1)} ${u.v[1]}\nX distance ${(dx*u.d[0]).toFixed(0)} ${u.d[1]}`+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
+  hud.textContent=`${phase}   t ${t.toFixed(1)} s\nAltitude ${(h*u.d[0]).toFixed(0)} ${u.d[1]}   ${open?"":"tilt "+(x.th*180/Math.PI%360).toFixed(0)+"°   "}vertical speed ${(Math.abs(x.v)*u.v[0]).toFixed(1)} ${u.v[1]}\nX distance ${(dx*u.d[0]).toFixed(0)} ${u.d[1]}`+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
 }
 function stop(){cancelAnimationFrame(id);id=0;btn.textContent='Launch'}
 function frame(now){
   if(location.hash!=='#sim'){stop();return}
-  const r=lastSim[0];
-  t=Math.min(r.time,t+Math.max(0,Math.min(.1,(now-last)/1000))*$('speed').value);last=now;paint();
-  if(t<r.time)id=requestAnimationFrame(frame);else stop();
+  t=Math.min(P.time,t+Math.max(0,Math.min(.1,(now-last)/1000))*$('speed').value);last=now;paint();
+  if(t<P.time)id=requestAnimationFrame(frame);else stop();
 }
 btn.onclick=()=>{
   if(id){stop();btn.textContent='Resume';return}
-  if(t>=lastSim[0].time)t=0;
+  if(t>=P.time)t=0;
   box.scrollIntoView({block:'center'});
   btn.textContent='Pause';last=performance.now();id=requestAnimationFrame(frame);
 };
@@ -144,7 +168,7 @@ const base=graphs;
 addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;
-  cap.textContent=`Wind speed for animation (${u.v[1]})`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 12`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
@@ -153,5 +177,6 @@ graphs=(r,u)=>{
   renderer.setSize(box.clientWidth,420);camera.aspect=box.clientWidth/420;camera.updateProjectionMatrix();
   build(r);paint();
 };
+inp2.oninput=()=>{const v=Number(inp2.value);if(!(v>=0&&v<=20)){toast('Angle must be 0 to 20 degrees');return}angle=v;inp.oninput()};
 inp.oninput=()=>{const v=inp.value/lastSim[1].v[0];if(!(v>=0&&v<=15)){toast('Wind must be 0 to 15 m/s (49 ft/s)');return}wind=v;stop();t=0;if(renderer&&flies(lastSim[0])){build(lastSim[0]);paint()}};
 })();
