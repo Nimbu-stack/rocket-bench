@@ -270,9 +270,7 @@ function paint(){
     const a=i*2.4,sp=3+i%9*1.5,up=4+i*7%13;
     s.position.set(x.x+Math.cos(a)*sp*e,Math.max(.3,1+up*e-6*e*e),x.z+Math.sin(a)*sp*e);
     s.scale.setScalar((P.crash?1:.4)*(i?1+i%4:14)*(.6+e*(i?1.2:2)));s.material.opacity=Math.max(0,1-e/(i?3:.6))});
-  const M=MOTORS[$('motor').value],left=(r.rows[Math.floor(t/.005)]||r.rows.at(-1)).p;
-  gtext.textContent=`Propellant left ${(left*100).toFixed(0)}%, ${show(r.prop*left,'mass')} ${unit('mass')}`;
-  fill.style.width=left*100+'%';fill.style.background=left>.5?'#4cd964':left>.2?'#ffb547':'#ff5544';
+  fuel(r,(r.rows[Math.floor(t/.005)]||r.rows.at(-1)).ps,Math.min(staging.manual?staging.sep.filter(x=>x<=t).length:r.seps.filter(x=>x<=t).length,r.burns.length-1));
   trail.geometry.setDrawRange(0,Math.min(401,Math.floor(t/P.time*400)+1));
   camera.position.set(Math.sin(phi)*Math.sin(theta),Math.cos(phi),Math.sin(phi)*Math.cos(theta)).multiplyScalar(done&&P.crash?Math.max(dist,35):dist).add(new THREE.Vector3(x.x,h+2,x.z));
   camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(x.x,h+3,x.z);
@@ -371,12 +369,24 @@ function stageButtons(){
   det.disabled=!(live&&i<r.burns.length-1&&lit!==undefined&&t>=lit+r.burns[i]);
   ign.disabled=!(live&&i>staging.fire.length);
 }
+// One small fuel bar per stage, stacked like the rocket: top stage above, stage 1 at the bottom
+function fuel(r,levels,gone){
+  const n=levels.length;
+  if(gauge.childElementCount!==n||gauge.dataset.n!=n){gauge.dataset.n=n;gauge.replaceChildren(...levels.map(()=>{
+    const d=document.createElement('div'),txt=document.createElement('div'),bar=document.createElement('div'),fill=document.createElement('div');
+    d.style.cssText='font-size:12px;line-height:1.3;margin-top:3px';bar.style.cssText='height:7px;background:#0008;border:1px solid #fff;border-radius:4px;overflow:hidden';fill.style.height='100%';
+    bar.append(fill);d.append(txt,bar);return d}))}
+  [...gauge.children].forEach((d,row)=>{
+    const i=n-1-row,left=levels[i],name=n>1?`Stage ${i+1} fuel`:'Propellant left';
+    d.firstChild.textContent=`${name} ${(left*100).toFixed(0)}%, ${show(r.props[i]*left,'mass')} ${unit('mass')}${i<gone?' (dropped)':''}`;
+    d.style.opacity=i<gone?.5:1;const f=d.lastChild.firstChild;f.style.width=left*100+'%';f.style.background=left>.5?'#4cd964':left>.2?'#ffb547':'#ff5544'});
+}
 const base=graphs;
 addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
   wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 26`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 29`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;

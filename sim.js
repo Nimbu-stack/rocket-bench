@@ -69,13 +69,13 @@ function simulate(o){
     if(!liftoff&&t>first.burn)break;
     let nv=liftoff?(v+(F/m-g)*dt)/(1+k*Math.abs(v)*dt/m):0;
     const a=(nv-v)/dt,p=(left+S.slice(j+1).reduce((s,n)=>s+n.M.prop,0))/prop;
-    rows.push({t,F,m,h,v,a,p});
+    rows.push({t,F,m,h,v,a,p,ps:S.map((n,i)=>i<j?0:i===j?left/n.M.prop:1)});
     v=nv;h+=v*dt;t+=dt;
     if(h>apogee){apogee=h;tApo=t}
     vmax=Math.max(vmax,v);if(t<=end+.1)amax=Math.max(amax,a);
     if(rail===null&&h>=o.rail)rail=v;
     if(liftoff&&h<=0&&t>.2)break;
   }
-  return{...first,w,liftoff,apogee,tApo,vmax,amax,rail,vDep,time:t,land:Math.abs(v),rec,rows,I,prop,burn:end,openAt,o,burns:S.map(g=>g.burn),seps:sp.slice(1),
+  return{...first,w,liftoff,apogee,tApo,vmax,amax,rail,vDep,time:t,land:Math.abs(v),rec,rows,I,prop,burn:end,openAt,o,props:S.map(g=>g.M.prop),burns:S.map(g=>g.burn),seps:sp.slice(1),
     cg0:load(0,first.M.prop).cg,cg1:load(S.length-1,0).cg,cp:first.cp,m0:load(0,first.M.prop).m,avg:I/end};
 }
