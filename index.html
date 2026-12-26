@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d1b2a"><title>Rocket Bench</title>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head><body>
+<header><strong>Rocket Bench</strong><button id="units">SI</button></header>
+<main>
+<section id="home">
+  <h1 id="title">Untitled rocket</h1>
+  <svg id="draw" viewBox="0 0 320 110" role="img" aria-label="Side view of airframe"></svg>
+  <p id="dims"></p>
+  <button class="primary" data-go="designer">Edit airframe</button>
+  <button id="install" hidden>Install app</button>
+</section>
+<section id="designer" hidden>
+  <h1>Rocket designer</h1>
+  <label>Name<input id="name" maxlength="40"></label>
+  <label>Overall length (<span class="u"></span>)<input id="length" type="number" inputmode="decimal" step="any"></label>
+  <label>Body diameter (<span class="u"></span>)<input id="diameter" type="number" inputmode="decimal" step="any"></label>
+  <p id="error" role="alert"></p>
+  <button class="primary" id="save">Save project</button>
+  <p class="note">Nose cones, fins, motor mounts and other components arrive in Phase 2.</p>
+</section>
+<section id="view3d" hidden><h1>3D view</h1><p class="note">Not built yet. Arrives in Phase 3.</p></section>
+<section id="sim" hidden><h1>Flight simulator</h1><p class="note">Not built yet. The physics engine arrives in Phase 4 and graphs in Phase 5. No flight figures are calculated in this version.</p></section>
+<section id="motors" hidden><h1>Motor database</h1><p class="note">Not built yet. Motor selection and CSV import arrive in Phase 5.</p></section>
+<section id="projects" hidden><h1>Saved projects</h1><button id="new">New project</button><ul id="list"></ul></section>
+</main>
+<p id="toast" role="status"></p>
+<nav>
+<button data-go="home">Home</button><button data-go="designer">Design</button><button data-go="view3d">3D</button>
+<button data-go="sim">Flight</button><button data-go="motors">Motors</button><button data-go="projects">Saved</button>
+</nav>
+<script src="app.js"></script></body></html>
