@@ -50,7 +50,7 @@ const at=time=>time>=P.time?P.rows.at(-1):P.rows[Math.max(0,Math.min(P.rows.leng
 let limit=40,crater; // m/s
 const wrap5=document.createElement('label'),inp5=document.createElement('input');inp5.type='number';inp5.value=limit;
 wrap5.append('Rocket explodes if it hits faster than (m/s)',inp5);box.before(wrap5);
-inp5.oninput=()=>{const v=Number(inp5.value);if(!(v>=5&&v<=300)){toast('Use 5 to 300 m/s');return}limit=v;inp.oninput()};
+inp5.oninput=()=>{const v=inp5.value/lastSim[1].v[0];if(!(v>=4.9&&v<=300)){toast('Use 5 to 300 m/s (17 to 984 ft/s)');return}limit=v;inp.oninput()};
 const end=()=>P.time+(P.crash?3:0);
 const cut=document.createElement('button');cut.textContent='Cut parachute';$('restart').after(' ',cut);
 const wrap3=document.createElement('label'),inp3=document.createElement('input');inp3.type='number';inp3.value=270;
@@ -293,7 +293,8 @@ const base=graphs;
 addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 20`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 21`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;

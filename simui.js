@@ -17,7 +17,7 @@ function run(){
   if(m0!=null&&m0<1)w.unshift('UNSTABLE OR MARGINAL: do not fly this design. The flight figures assume straight flight and do not apply.');
   if(m0>3)w.push('Very high stability margin: expect turning into the wind.');
   if(!r.liftoff)w.unshift('No liftoff: the motor is too weak for this mass.');
-  if(r.liftoff&&r.rail!=null&&r.rail<15)w.push('Speed leaving the rail is low (under 15 m/s).');
+  if(r.liftoff&&r.rail!=null&&r.rail<15)w.push(`Speed leaving the rail is low (under ${n(15,'v',0)}).`);
   if(!r.rec)w.push('No parachute or streamer: descent is ballistic and dangerous.');
   else if(r.land>7)w.push('Fast landing: consider a larger recovery device.');
   const table=(rows)=>'<table>'+rows.map(x=>`<tr><th>${x[0]}</th><td>${x[1]}</td></tr>`).join('')+'</table>';

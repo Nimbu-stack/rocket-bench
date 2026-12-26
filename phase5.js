@@ -47,7 +47,8 @@ function showMotors(){
     box.append(el('summary',name),el('p',DEMO.includes(name)?'Sample data, invented for testing.':`Imported by you, not verified by this app. Source: ${m.source}`),
       el('p',`Total impulse ${I.toFixed(1)} N·s. Average thrust ${(I/T).toFixed(1)} N. Burn time ${T} s. Propellant ${(m.prop*1000).toFixed(1)} g. Motor ${(m.total*1000).toFixed(1)} g. Size ${(m.dia*1000).toFixed(0)} × ${(m.len*1000).toFixed(0)} mm.`));
     chart(box,'Thrust curve','N',m.curve);
-    if(!DEMO.includes(name)){const b=el('button','Delete motor');b.onclick=async()=>{if(!confirm(`Delete ${name}?`))return;await mtx('readwrite',s=>s.delete(name));delete MOTORS[name];motorsChanged()};box.append(b)}
+    if(!DEMO.includes(name)){const b=el('button','Delete motor');b.onclick=async()=>{if(!confirm(`Delete ${name}?`))return;await mtx('readwrite',s=>s.delete(name));delete MOTORS[name];motorsChanged()};box.append(b);
+      const x=el('button','Export CSV');x.onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([toCSV(m)],{type:'text/csv'}));a.download=name.replace(/[^\w-]+/g,'_')+'.csv';a.click()};box.append(' ',x)}
     return box}));
 }
 function motorsChanged(){
@@ -57,6 +58,7 @@ function motorsChanged(){
 }
 async function addMotor(o){if(DEMO.includes(o.name))throw Error('That name belongs to a sample motor.');await mtx('readwrite',s=>s.put(o));MOTORS[o.name]=o}
 $('import').onclick=async()=>{try{await addMotor(parseCSV($('csv').value));motorsChanged();$('msg').textContent='Motor imported.'}catch(e){$('msg').textContent=e.message}};
+$('csv').addEventListener('input',()=>$('msg').textContent='');
 $('csvfile').onchange=async e=>{if(e.target.files[0])$('csv').value=await e.target.files[0].text()};
 
 // Backup and restore
@@ -81,3 +83,8 @@ $('restore').onchange=async e=>{
 };
 showMotors();
 mtx('readonly',s=>s.getAll()).then(all=>{all.forEach(m=>MOTORS[m.name]=m);motorsChanged()}).catch(()=>$('msg').textContent='Motor storage is unavailable.');
+
+// Keep the working design when Android closes the app
+const keep=()=>{try{localStorage.setItem('draft',JSON.stringify(project))}catch{}};
+try{const d=localStorage.getItem('draft');if(d){project=clean(JSON.parse(d));render();dispatchEvent(new Event('hashchange'))}}catch{}
+addEventListener('pagehide',keep);document.addEventListener('visibilitychange',keep);addEventListener('hashchange',keep);
