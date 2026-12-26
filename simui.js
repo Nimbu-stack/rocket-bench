@@ -4,11 +4,11 @@ const u=()=>imperial?{d:[3.28084,'ft'],v:[3.28084,'ft/s'],a:[3.28084,'ft/s²'],f
 const n=(x,k,p=1)=>x==null?'n/a':(x*u()[k][0]).toFixed(p)+' '+u()[k][1];
 function run(){
   if(location.hash!=='#sim')return;
-  project.motor=$('motor').value;
+  const motor=MOTORS[project.motor]?project.motor:$('motor').value;
   $('raillabel').textContent=`Launch rail length (${u().d[1]})`;
-  const o={motor:project.motor,cd:+$('cd').value,delay:+$('delay').value,chuteCd:+$('ccd').value,streamerCd:+$('scd').value,rail};
+  const o={motor,cd:+$('cd').value,delay:+$('delay').value,chuteCd:+$('ccd').value,streamerCd:+$('scd').value,rail};
   project.sim={cd:o.cd,delay:o.delay,ccd:o.chuteCd,scd:o.streamerCd,rail};
-  $('graphs').replaceChildren();
+  $('graphs').replaceChildren();$('fly').hidden=true;
   const bad=!(o.cd>0&&o.cd<=2&&o.delay>=0&&o.delay<=30&&o.chuteCd>0&&o.chuteCd<=2.5&&o.streamerCd>0&&o.streamerCd<=1&&rail>0&&rail<=10);
   if(bad||!project.parts.some(p=>STACK.includes(p.type))){$('out').textContent=bad?'Check the inputs: one is empty or out of range.':'Add a nose cone and body tube first.';return}
   const r=simulate(o),w=[...r.w],len=x=>x==null?'n/a':`${show(x)} ${unit()}`;
@@ -32,6 +32,7 @@ function run(){
 }
 const syncRail=()=>$('rail').value=+(rail*u().d[0]).toFixed(2);
 $('motor').append(...Object.keys(MOTORS).map(k=>new Option(k)));
+$('motor').addEventListener('input',()=>project.motor=$('motor').value);
 ['motor','cd','delay','ccd','scd'].forEach(i=>$(i).addEventListener('input',run));
 $('rail').oninput=()=>{rail=$('rail').value/u().d[0];run()};
 $('units').addEventListener('click',()=>{syncRail();run()});
