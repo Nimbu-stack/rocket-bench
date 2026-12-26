@@ -6,33 +6,42 @@ $('sky').replaceWith(box);box.append(hud);
 let renderer,scene,camera,rocket,flame,chute,trail,marks,t=0,last=0,id=0,theta=.2,phi=1.45,dist=14;
 let axis,wind=3; // m/s, used by the animation only
 const openT=r=>r.burn+Number($('delay').value);
-let P,angle=0; // degrees from vertical, toward downwind
-function path(r){ // 2D pitch-plane flight: x downwind, h up, th = tilt from vertical
+let P,angle=0,dir=270,cutT=Infinity,boom=[],arrow; // degrees; wind comes FROM dir
+function path(r){ // simplified 3D flight: x east, h up, z south
   const M=MOTORS[$('motor').value],A=Math.PI*r.D**2/4,cd=Number($('cd').value),rail=r.rail==null?0:Number($('rail').value)/(imperial?3.28084:1);
   const cg=(r.cg0+r.cg1)/2,s=r.cp==null?-r.D:r.cp-cg,cn=r.cn||2;
-  let J=0;for(const p of project.parts){const at=centroid(p,layout().s.find(q=>q.p===p)?.x);J+=mass(p)*((at-cg)**2+(p.len||p.root||0)**2/12)}
+  let J=0;for(const p of project.parts){const c=centroid(p,layout().s.find(q=>q.p===p)?.x);J+=mass(p)*((c-cg)**2+(p.len||p.root||0)**2/12)}
   J+=M.total*((r.L-M.len/2-cg)**2+M.len**2/12);
-  const dt=.002,rows=[];let t=0,x=0,h=0,vx=0,vy=0,th=angle*Math.PI/180,om=0,top=0,free=false;
+  const b=dir*Math.PI/180,dx=-Math.sin(b),dz=Math.cos(b),Wx=wind*dx,Wz=wind*dz,a=angle*Math.PI/180;
+  const u=[Math.sin(a)*dx,Math.cos(a),Math.sin(a)*dz],p=[0,0,0],v=[0,0,0],W=[Wx,0,Wz];let om=[0,0,0],t=0,free=false;
+  const dt=.002,rows=[],cross=(q,w)=>[q[1]*w[2]-q[2]*w[1],q[2]*w[0]-q[0]*w[2],q[0]*w[1]-q[1]*w[0]];
+  const row=F=>rows.push({t,F,x:p[0],h:Math.max(0,p[1]),z:p[2],v:v[1],sp:Math.hypot(...v),u:[...u]});
   for(let n=0;n<500000;n++){
-    const F=thrust(M.curve,t),m=r.m0-M.prop*impulse(M.curve,t)/r.I,rho=1.225*Math.pow(Math.max(.1,1-.0065*h/288.15),4.256);
-    const open=r.rec>0&&t>=openT(r),wx=vx-wind,V=Math.hypot(wx,vy),ux=Math.sin(th),uy=Math.cos(th);
-    if(n%5===0)rows.push({t,F,h,x,v:vy,th});
-    if(!free&&Math.hypot(x,h)>=Math.max(rail,.01)){free=true;om=.05}
-    const wn=free&&!open?wx*uy-vy*ux:0,kn=.5*rho*V*A*cn,kd=.5*rho*V*(cd*A+(open?r.rec:0));
-    let ax=(F*ux-kn*wn*uy)/m,ay=(F*uy+kn*wn*ux)/m-9.80665;
-    if(!free){const a=Math.max(0,ax*ux+ay*uy);ax=a*ux;ay=a*uy}
-    const q=1+kd*dt/m;vx=wind*(free?1:0)+((free?wx:vx)+ax*dt)/q;vy=(vy+ay*dt)/q;
-    if(free&&!open){om+=(kn*s*wn-kn*(r.L/3)**2*om)/J*dt;om=Math.max(-30,Math.min(30,om));th+=om*dt}
-    x+=vx*dt;h+=vy*dt;t+=dt;top=Math.max(top,h);
-    if(t>.3&&h<=0)break;
+    const F=thrust(M.curve,t),m=r.m0-M.prop*impulse(M.curve,t)/r.I,rho=1.225*Math.pow(Math.max(.1,1-.0065*p[1]/288.15),4.256);
+    const open=r.rec>0&&t>=openT(r)&&t<cutT;
+    if(n%5===0)row(F);
+    if(!free&&Math.hypot(...p)>=Math.max(rail,.01)){free=true;om=[0,0,-.05]}
+    const rel=v.map((c,i)=>c-(free?W[i]:0)),V=Math.hypot(...rel),along=rel[0]*u[0]+rel[1]*u[1]+rel[2]*u[2];
+    const wn=rel.map((c,i)=>free&&!open?c-along*u[i]:0),kn=.5*rho*V*A*cn,kd=.5*rho*V*(cd*A+(open?r.rec:0));
+    const acc=u.map((c,i)=>(F*c-kn*wn[i])/m-(i===1?9.80665:0));
+    if(!free){const f=Math.max(0,acc[0]*u[0]+acc[1]*u[1]+acc[2]*u[2]);u.forEach((c,i)=>acc[i]=f*c)}
+    for(let i=0;i<3;i++){v[i]=(free?W[i]:0)+(rel[i]+acc[i]*dt)/(1+kd*dt/m);p[i]+=v[i]*dt}
+    if(free&&!open){const tq=cross(u,wn);om=om.map((o,i)=>Math.max(-30,Math.min(30,o+(kn*s*tq[i]-kn*(r.L/3)**2*o)/J*dt)));
+      const du=cross(om,u);du.forEach((c,i)=>u[i]+=c*dt);const l=Math.hypot(...u);u.forEach((c,i)=>u[i]=c/l)}else om=[0,0,0];
+    t+=dt;if(t>.3&&p[1]<=0)break;
   }
-  return{rows,time:t,top,min:Math.min(0,...rows.map(q=>q.x)),max:Math.max(0,...rows.map(q=>q.x))};
+  row(0);const xs=rows.map(q=>q.x),hit=rows.at(-1).sp;
+  return{rows,time:t,hit,crash:hit>10,min:Math.min(0,...xs),max:Math.max(0,...xs)};
 }
-const at=time=>P.rows[Math.max(0,Math.min(P.rows.length-1,Math.floor(time/.01)))];
+const at=time=>time>=P.time?P.rows.at(-1):P.rows[Math.max(0,Math.min(P.rows.length-1,Math.floor(time/.01)))];
+const end=()=>P.time+(P.crash?3:0);
+const cut=document.createElement('button');cut.textContent='Cut parachute';$('restart').after(' ',cut);
+const wrap3=document.createElement('label'),inp3=document.createElement('input');inp3.type='number';inp3.value=270;
+wrap3.append('Wind from (degrees: 0 north, 90 east, 180 south, 270 west)',inp3);
 const wrap=document.createElement('label'),cap=document.createElement('span'),inp=document.createElement('input');
 inp.type='number';inp.step='any';inp.inputMode='decimal';wrap.append(cap,inp);box.before(wrap);
 const wrap2=document.createElement('label'),inp2=document.createElement('input');inp2.type='number';inp2.value=0;
-wrap2.append('Launch angle from vertical (0 to 20°, downwind)',inp2);box.before(wrap2);
+wrap2.append('Launch angle from vertical (0 to 20°, downwind)',inp2);box.before(wrap2);wrap.after(wrap3);
 function label(text){
   const cv=document.createElement('canvas');cv.width=192;cv.height=48;const c=cv.getContext('2d');
   c.font='bold 30px sans-serif';c.textAlign='center';c.lineWidth=5;c.strokeText(text,96,34);c.fillStyle='#fff';c.fillText(text,96,34);
@@ -122,53 +131,65 @@ function build(r){
     const v=[];for(let i=0;i<8;i++){const a=i*Math.PI/4;v.push(0,2,0,2*Math.cos(a),5,2*Math.sin(a))}
     chute.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(v,3)),new THREE.LineBasicMaterial()));
   }else mesh(new THREE.PlaneGeometry(.5,5),0xf08ab0,chute).position.y=4.5;
-  const pts=[];for(let i=0;i<=400;i++){const x=P.rows[Math.floor(i/400*(P.rows.length-1))];pts.push(x.x,Math.max(0,x.h),0)}
+  const pts=[];for(let i=0;i<=400;i++){const x=P.rows[Math.floor(i/400*(P.rows.length-1))];pts.push(x.x,x.h,x.z)}
   trail=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(pts,3)),new THREE.LineBasicMaterial({color:0xdddddd}));scene.add(trail);
   buildAxis(r,lastSim[1]);
+  boom=[...Array(70)].map((_,i)=>puff(clouds,[0xffffcc,0xffaa22,0xff4411,0x555555][i?1+i%3:0],1,i%3!==2));
+  drop(arrow);const b=dir*Math.PI/180;arrow=new THREE.Group();scene.add(arrow);
+  if(wind>0){arrow.add(new THREE.ArrowHelper(new THREE.Vector3(-Math.sin(b),0,Math.cos(b)),new THREE.Vector3(-8,1,8),8,0x00e5ff,3,2));
+    const w=label('Wind');w.position.set(-8,3,8);arrow.add(w)}
+  const north=label('N');north.position.set(0,3,-30);arrow.add(north);
   marks=new THREE.Group();scene.add(marks); // a ring every tenth of apogee shows speed
   for(let i=1;i<=10;i++){const m=mesh(new THREE.TorusGeometry(6,.08,6,48),i===10?0xffb547:0xbcd4ea,marks,true);m.rotation.x=Math.PI/2;m.position.y=r.apogee*i/10}
 }
 function paint(){
   if(!renderer||!rocket)return;
-  const [r,u]=lastSim,x=at(t),done=t>=P.time-.02;
-  const h=Math.max(0,x.h),open=r.rec>0&&t>=r.burn+Number($('delay').value);
-  const dx=x.x;rocket.position.set(dx,h+2,0);rocket.rotation.z=open?0:-x.th;
+  const [r,un]=lastSim,x=at(t),done=t>=P.time,e=t-P.time,h=x.h;
+  const open=r.rec>0&&t>=openT(r)&&t<cutT&&!done;
+  cut.disabled=!open;
+  rocket.visible=!(done&&P.crash);rocket.position.set(x.x,h+2,x.z);
+  if(open)rocket.rotation.set(0,0,.12*Math.sin(t*2.2));else rocket.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(...x.u));
   flame.visible=x.F>0;flame.scale.y=.7+Math.min(1,x.F/20)+.2*Math.sin(t*60);flame.position.y=-2-.8*flame.scale.y;
-  chute.visible=open&&!done;chute.position.set(dx,h+2,0);
   inner.visible=glow.visible=flame.visible;inner.scale.y=flame.scale.y;inner.position.y=-2-.5*flame.scale.y;
   glow.position.y=-2.4;glow.scale.setScalar(1.6+.4*Math.sin(t*47));
-  chute.rotation.z=open?.07*Math.sin(t*2.2):0;if(open&&!done)rocket.rotation.z=chute.rotation.z*1.8;
+  if(t>cutT){const c=at(cutT),age=t-cutT,b=dir*Math.PI/180;
+    chute.visible=true;chute.position.set(c.x-wind*Math.sin(b)*age,Math.max(-2,c.h+2-3*age),c.z+wind*Math.cos(b)*age);chute.rotation.z=.5*Math.sin(age*3)}
+  else{chute.visible=open;chute.position.set(x.x,h+2,x.z);chute.rotation.z=.07*Math.sin(t*2.2)}
   smoke.forEach((s,i)=>{const born=i/smoke.length*r.burn,age=t-born;s.visible=age>0&&age<8;if(!s.visible)return;
-    const q=at(born),y=q.h;
-    s.position.set(q.x+Math.sin(i*7)*age*.4,Math.max(.5,y-1),Math.cos(i*5)*age*.4);s.scale.setScalar(1.5+age*1.6);s.material.opacity=.65*(1-age/8)});
+    const q=at(born);s.position.set(q.x+Math.sin(i*7)*age*.4,Math.max(.5,q.h-1),q.z+Math.cos(i*5)*age*.4);s.scale.setScalar(1.5+age*1.6);s.material.opacity=.65*(1-age/8)});
+  boom.forEach((s,i)=>{s.visible=done&&P.crash&&e<3;if(!s.visible)return;
+    const a=i*2.4,sp=3+i%9*1.5,up=4+i*7%13;
+    s.position.set(x.x+Math.cos(a)*sp*e,Math.max(.3,1+up*e-6*e*e),x.z+Math.sin(a)*sp*e);
+    s.scale.setScalar((i?1+i%4:14)*(.6+e*(i?1.2:2)));s.material.opacity=Math.max(0,1-e/(i?3:.6))});
   const M=MOTORS[$('motor').value],left=Math.max(0,1-impulse(M.curve,t)/r.I);
   gtext.textContent=`Propellant left ${(left*100).toFixed(0)}%, ${show(M.prop*left,'mass')} ${unit('mass')}`;
   fill.style.width=left*100+'%';fill.style.background=left>.5?'#4cd964':left>.2?'#ffb547':'#ff5544';
   trail.geometry.setDrawRange(0,Math.min(401,Math.floor(t/P.time*400)+1));
-  camera.position.set(Math.sin(phi)*Math.sin(theta),Math.cos(phi),Math.sin(phi)*Math.cos(theta)).multiplyScalar(dist).add(rocket.position);
-  camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(dx,h+3,0);
+  camera.position.set(Math.sin(phi)*Math.sin(theta),Math.cos(phi),Math.sin(phi)*Math.cos(theta)).multiplyScalar(done&&P.crash?Math.max(dist,35):dist).add(new THREE.Vector3(x.x,h+2,x.z));
+  camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(x.x,h+3,x.z);
   renderer.render(scene,camera);
-  const phase=done?'Landed':x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':'Falling';
-  hud.textContent=`${phase}   t ${t.toFixed(1)} s\nAltitude ${(h*u.d[0]).toFixed(0)} ${u.d[1]}   ${open?"":"tilt "+(x.th*180/Math.PI%360).toFixed(0)+"°   "}vertical speed ${(Math.abs(x.v)*u.v[0]).toFixed(1)} ${u.v[1]}\nX distance ${(dx*u.d[0]).toFixed(0)} ${u.d[1]}`+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
+  const phase=done?(P.crash?'CRASH':'Landed')+` at ${(P.hit*un.v[0]).toFixed(1)} ${un.v[1]}`:x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':t>cutT?'Parachute cut':'Falling';
+  hud.textContent=`${phase}   t ${Math.min(t,P.time).toFixed(1)} s\nAltitude ${(h*un.d[0]).toFixed(0)} ${un.d[1]}   speed ${(x.sp*un.v[0]).toFixed(1)} ${un.v[1]}\nX (east) ${(x.x*un.d[0]).toFixed(0)}, north ${(-x.z*un.d[0]).toFixed(0)} ${un.d[1]}`+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
 }
 function stop(){cancelAnimationFrame(id);id=0;btn.textContent='Launch'}
 function frame(now){
   if(location.hash!=='#sim'){stop();return}
-  t=Math.min(P.time,t+Math.max(0,Math.min(.1,(now-last)/1000))*$('speed').value);last=now;paint();
-  if(t<P.time)id=requestAnimationFrame(frame);else stop();
+  t=Math.min(end(),t+Math.max(0,Math.min(.1,(now-last)/1000))*$('speed').value);last=now;paint();
+  if(t<end())id=requestAnimationFrame(frame);else stop();
 }
 btn.onclick=()=>{
   if(id){stop();btn.textContent='Resume';return}
-  if(t>=P.time)t=0;
+  if(t>=end()){t=0;if(cutT<Infinity){cutT=Infinity;build(lastSim[0])}}
   box.scrollIntoView({block:'center'});
   btn.textContent='Pause';last=performance.now();id=requestAnimationFrame(frame);
 };
-$('restart').onclick=()=>{stop();t=0;paint()};
+$('restart').onclick=()=>{stop();t=0;cutT=Infinity;build(lastSim[0]);paint()};
+cut.onclick=()=>{cutT=t;build(lastSim[0]);paint()};
 const base=graphs;
 addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
-  base(r,u);if(!r)return;stop();t=0;
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 12`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  base(r,u);if(!r)return;stop();t=0;cutT=Infinity;cut.disabled=true;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 13`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
@@ -178,5 +199,6 @@ graphs=(r,u)=>{
   build(r);paint();
 };
 inp2.oninput=()=>{const v=Number(inp2.value);if(!(v>=0&&v<=20)){toast('Angle must be 0 to 20 degrees');return}angle=v;inp.oninput()};
-inp.oninput=()=>{const v=inp.value/lastSim[1].v[0];if(!(v>=0&&v<=15)){toast('Wind must be 0 to 15 m/s (49 ft/s)');return}wind=v;stop();t=0;if(renderer&&flies(lastSim[0])){build(lastSim[0]);paint()}};
+inp3.oninput=()=>{const v=Number(inp3.value);if(!(v>=0&&v<360)){toast('Direction must be 0 to 359');return}dir=v;inp.oninput()};
+inp.oninput=()=>{const v=inp.value/lastSim[1].v[0];if(!(v>=0&&v<=15)){toast('Wind must be 0 to 15 m/s (49 ft/s)');return}wind=v;stop();t=0;cutT=Infinity;if(renderer&&flies(lastSim[0])){build(lastSim[0]);paint()}};
 })();
