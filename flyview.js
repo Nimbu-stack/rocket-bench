@@ -268,10 +268,44 @@ function paint(){
   camera.position.set(Math.sin(phi)*Math.sin(theta),Math.cos(phi),Math.sin(phi)*Math.cos(theta)).multiplyScalar(done&&P.crash?Math.max(dist,35):dist).add(new THREE.Vector3(x.x,h+2,x.z));
   camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(x.x,h+3,x.z);
   atmosphere();renderer.render(scene,camera);
+  sound(x,open,done);
   const phase=done?(wet&&!P.crash?'Splashdown, floating':P.crash?(P.fuel?'EXPLODED in flames':'SMASHED, no fuel left'):P.stuck?'Stuck in the dirt':'Landed')+` at ${(P.hit*un.v[0]).toFixed(1)} ${un.v[1]}`:x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':t>cutT?'Parachute cut':'Falling';
   hud.textContent=`${phase}   t ${Math.min(t,P.time).toFixed(1)} s\nAltitude ${(h*un.d[0]).toFixed(0)} ${un.d[1]}   speed ${(x.sp*un.v[0]).toFixed(1)} ${un.v[1]}\nX (east) ${(x.x*un.d[0]).toFixed(0)}, north ${(-x.z*un.d[0]).toFixed(0)} ${un.d[1]}`+(fins.value!=='fixed'?`\nFin deflection ${x.defl.toFixed(1)}°`:'')+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
 }
-function stop(){cancelAnimationFrame(id);id=0;btn.textContent='Launch'}
+// Sounds are synthesised, so no audio files are needed
+let ac,noise,roar,air,heard={};
+const snd=document.createElement('input');snd.type='checkbox';snd.checked=true;snd.style.cssText='display:inline;width:24px;min-height:24px;vertical-align:middle';
+const sndLabel=document.createElement('label');sndLabel.append(snd,' Sound effects');box.after(sndLabel);
+function chain(type,freq,gain){const src=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();src.buffer=noise;f.type=type;f.frequency.value=freq;g.gain.value=gain;src.connect(f).connect(g).connect(ac.destination);return{src,f,g}}
+function startAudio(){
+  try{
+    if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();noise=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+      roar=chain('lowpass',500,0);air=chain('bandpass',700,0);for(const n of[roar,air]){n.src.loop=true;n.src.start()}}
+    ac.resume();
+  }catch{ac=null}
+}
+function burst(type,freq,len,vol,to=freq){const n=chain(type,freq,vol),now=ac.currentTime;n.f.frequency.exponentialRampToValueAtTime(to,now+len);n.g.gain.setValueAtTime(vol,now);n.g.gain.exponentialRampToValueAtTime(.001,now+len);n.src.start();n.src.stop(now+len)}
+function tone(freq,len,vol){const o=ac.createOscillator(),g=ac.createGain(),now=ac.currentTime;o.frequency.setValueAtTime(freq,now);o.frequency.exponentialRampToValueAtTime(freq/3,now+len);g.gain.setValueAtTime(vol,now);g.gain.exponentialRampToValueAtTime(.001,now+len);o.connect(g).connect(ac.destination);o.start();o.stop(now+len)}
+function quiet(){if(ac){roar.g.gain.value=0;air.g.gain.value=0}}
+function sound(x,open,done){
+  if(!ac||!id||!snd.checked){quiet();return}
+  if(t<heard.t)heard={};
+  const cutNow=t>cutT;
+  roar.g.gain.value=x.F>0?Math.min(.9,.3+x.F/40):0;roar.f.frequency.value=350+x.F*18+Math.random()*120;
+  air.g.gain.value=done?0:Math.min(.2,x.sp/250)+(sky.value==='Rain'?.12:0);
+  if(!heard.go){tone(200,.15,.5);burst('highpass',1800,.1,.4);burst('lowpass',900,.6,.7,200)} // arms release, ignition
+  if(open&&!heard.open){burst('highpass',1200,.2,.6);tone(140,.25,.5)}
+  if(cutNow&&!heard.cut)tone(1200,.08,.4);
+  if(done&&!heard.done){
+    if(P.crash){burst('lowpass',1200,2.2,1,50);tone(90,1.2,.8);if(P.fuel)burst('bandpass',1600,1.8,.5,400)}
+    else if(land.value==='Ocean')burst('bandpass',3000,1.1,.9,300);
+    else{tone(P.stuck?100:150,.25,.6);burst('lowpass',500,.25,.5,100)}
+  }
+  heard={t,go:true,open:open||heard.open,cut:cutNow,done};
+}
+snd.onchange=quiet;
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&id){stop();btn.textContent='Resume'}});
+function stop(){quiet();cancelAnimationFrame(id);id=0;btn.textContent='Launch'}
 function frame(now){
   if(location.hash!=='#sim'){stop();return}
   t=Math.min(end(),t+Math.max(0,Math.min(.1,(now-last)/1000))*$('speed').value);last=now;paint();
@@ -280,6 +314,7 @@ function frame(now){
 btn.onclick=()=>{
   if(id){stop();btn.textContent='Resume';return}
   if(t>=end()){t=0;if(cutT<Infinity||cmds.length){cutT=Infinity,cmds=[];build(lastSim[0])}}
+  startAudio();
   box.scrollIntoView({block:'center'});
   btn.textContent='Pause';last=performance.now();id=requestAnimationFrame(frame);
 };
@@ -316,7 +351,7 @@ addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
   wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 23`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 24`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
