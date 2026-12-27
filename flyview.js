@@ -246,9 +246,20 @@ function build(r){
   crater=new THREE.Group();clouds.add(crater);crater.visible=false;
   if(water)mesh(new THREE.TorusGeometry(3,.12,6,48),0xffffff,crater,true).rotation.x=Math.PI/2;
   if(!water){const end1=P.rows.at(-1),R=P.crash?Math.min(9,2+P.hit/15):1.1,y=Math.hypot(end1.x,end1.z)<4.4?.45:.08;crater.position.set(end1.x,y,end1.z);
-    mesh(new THREE.CircleGeometry(R,32),P.fuel&&P.crash?0x120c08:0x3a2a1a,crater,true).rotation.x=-Math.PI/2;
-    mesh(new THREE.TorusGeometry(R,R*.18,8,32),0x6f5438,crater).rotation.x=Math.PI/2;
-    for(let i=0;i<24;i++){const a=i*2.4,d=R*(1.1+rnd(i)*.9),k=R*(.05+rnd(i+7)*.11);mesh(new THREE.DodecahedronGeometry(k),0x5a452f,crater).position.set(Math.cos(a)*d,k*.5,Math.sin(a)*d)}}
+    const burnt=P.fuel&&P.crash,n1=(a,k)=>Math.sin(a*5+k)*.5+Math.sin(a*11+k*2)*.3+Math.sin(a*23+k*3)*.2; // ragged edges
+    const geo=new THREE.RingGeometry(.01,R*2,72,28),pos=geo.attributes.position,col=[];
+    for(let i=0;i<pos.count;i++){
+      const px=pos.getX(i),py=pos.getY(i),a=Math.atan2(py,px),r=Math.hypot(px,py),q=r/(R*(1+.14*n1(a,1))),grain=rnd(i);
+      const h=q<1?.03+R*.34*Math.pow(q,4):R*.34*Math.exp(-Math.pow((q-1)/.3,2));
+      pos.setXYZ(i,px,py,Math.max(.02,h*(1+.25*n1(a,3))+(grain-.5)*R*.06));
+      const ray=n1(a*2,7)>.25&&q>1.1&&q<1.9; // streaks of thrown soil
+      const c=q<.55?(burnt?[.05,.035,.03]:[.16,.10,.06]):q<.9?[.25,.16,.09]:q<1.2?[.46,.32,.19]:ray?[.42,.3,.18]:q<1.65?[.3,.28,.14]:[.27,.36,.16];
+      const v=.82+grain*.36;col.push(c[0]*v,c[1]*v,c[2]*v)}
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(col,3));geo.computeVertexNormals();
+    const bowl=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,flatShading:true,side:THREE.DoubleSide}));bowl.rotation.x=-Math.PI/2;bowl.receiveShadow=bowl.castShadow=true;crater.add(bowl);
+    for(let i=0;i<60;i++){const a=i*2.4+rnd(i),d=R*(.9+Math.pow(rnd(i+1),2)*1.8),k=R*(.025+Math.pow(rnd(i+7),3)*.14);
+      const m=mesh(new THREE.DodecahedronGeometry(k),[0x5a452f,0x3f3022,0x7a6248][i%3],crater);m.position.set(Math.cos(a)*d,k*.4+(d<R*1.3?R*.2:0),Math.sin(a)*d);m.rotation.set(i,i*2,i*3);m.scale.y=.6}
+    crater.userData.smoke=P.crash?[...Array(16)].map(()=>puff(crater,burnt?0x333333:0xa89278,0)):[]}
   drop(arrow);const b=dir*Math.PI/180;arrow=new THREE.Group();scene.add(arrow);
   if(wind>0){arrow.add(new THREE.ArrowHelper(new THREE.Vector3(-Math.sin(b),0,Math.cos(b)),new THREE.Vector3(-8,1,8),8,0x00e5ff,3,2));
     const w=label('Wind');w.position.set(-8,3,8);arrow.add(w)}
@@ -265,6 +276,8 @@ function paint(){
   if(open)rocket.rotation.set(0,0,.12*Math.sin(t*2.2));else rocket.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(...x.u));
   const wet=done&&land.value==='Ocean';
   crater.visible=done&&!P.blown&&(P.crash||P.stuck||wet);
+  (crater.userData.smoke||[]).forEach((m,i)=>{const age=(performance.now()/1400+i/16)%1,R=Math.min(9,2+P.hit/15); // rising smoke or dust
+    m.position.set(Math.sin(i*7)*R*.3+age*age*3,age*R*1.8,Math.cos(i*5)*R*.3);m.scale.setScalar(R*(.35+age*.9));m.material.opacity=.55*(1-age)});
   if(wet){const q=P.rows.at(-1);crater.position.set(q.x,.1,q.z);crater.scale.setScalar(1+(e%2.5))}
   if(done&&P.stuck){ // nose first, partly buried
     const n=new THREE.Vector3(x.u[0]*.3,-1,x.u[2]*.3).normalize();rocket.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),n);rocket.position.set(x.x,.7,x.z)}
@@ -451,7 +464,7 @@ addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
   airLabels(u);wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 34`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 36`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
