@@ -43,7 +43,7 @@ function path(r){ // simplified 3D flight: x east, h up, z south
         const e=cross(u,[Math.sin(b)*cmd[1]/n,Math.cos(b),Math.sin(b)*cmd[2]/n]),d=e.map((c,i)=>c-.01*om[i]),l=Math.hypot(...d),f=l>.07?.07/l:1;
         ctl=d.map(c=>c*f*auth);defl=Math.min(.07,l)*57.3;om=om.map((o,i)=>o+ctl[i]/J*dt)}
       const du=cross(om,u);du.forEach((c,i)=>u[i]+=c*dt);const l=Math.hypot(...u);u.forEach((c,i)=>u[i]=c/l)}else{om=[0,0,0];ctl=[0,0,0];defl=0}
-    t+=dt;if(t>.3&&p[1]<=0){if(!staging.fire.some((x,i)=>x+r.burns[i+1]>t))break;
+    t+=dt;if(t>.3&&p[1]<=0){if(!staging.fire.some((x,i)=>x<Infinity&&x+r.burns[i+1]>t))break;
       p[1]=0;v.fill(0);om=[0,0,0];u.splice(0,3,0,1,0)} // rest upright until the next stage lights
   }
   row(0);const xs=rows.map(q=>q.x),hit=rows.at(-1).sp;
@@ -370,7 +370,8 @@ const resim=()=>{lastSim=[simulate(lastSim[0].o),lastSim[1]];build(lastSim[0])};
 const landed=()=>t>=P.time&&!P.crash;
 det.onclick=()=>{
   const r=lastSim[0],n=staging.sep.length,lit=n?staging.fire[n-1]:0,when=landed()?P.time:t;
-  staging.sep.push(when);if(when<lit+r.burns[n])blowT=when;
+  staging.sep.push(when);if(lit===undefined)staging.fire.push(Infinity); // dropped unfired: it can never light
+  else if(when<lit+r.burns[n])blowT=when; // only a burning motor explodes
   resim();paint();
 };
 ign.onclick=()=>{
@@ -384,7 +385,7 @@ function stageButtons(){
   // allowed in flight before the canopy opens, after it is cut, or after a safe landing
   const ok=blowT===Infinity&&(landed()||(id&&(t<r.openAt||t>cutT||t>=relit(r))));
   modeLabel.hidden=!many;row.hidden=!many||!staging.manual;
-  det.disabled=!(ok&&i<r.burns.length-1&&lit!==undefined&&t>=lit&&t>0);
+  det.disabled=!(ok&&i<r.burns.length-1&&(lit===undefined||t>=lit)&&t>0);
   ign.disabled=!(ok&&i>staging.fire.length);
   for(const b of [det,ign])b.style.opacity=b.disabled?.35:1;
 }
@@ -429,7 +430,7 @@ addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
   airLabels(u);wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 31`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 32`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
