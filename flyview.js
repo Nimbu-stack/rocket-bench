@@ -6,6 +6,8 @@ $('sky').replaceWith(box);box.append(hud);
 let renderer,scene,camera,rocket,flame,chute,trail,marks,t=0,last=0,id=0,theta=.2,phi=1.62,dist=11;
 let axis,wind=3; // m/s, used by the animation only
 const openT=r=>r.openAt;
+let blowT=Infinity; // booster detached while its motor was burning
+const relit=r=>Math.min(Infinity,...staging.fire.filter(x=>x>r.openAt)); // firing again throws the canopy off
 let P,angle=0,dir=270,cutT=Infinity,cmds=[],boom=[],arrow; // degrees; wind comes FROM dir
 function path(r){ // simplified 3D flight: x east, h up, z south
   const M=MOTORS[$('motor').value],A=Math.PI*r.D**2/4,cd=Number($('cd').value),rail=r.rail==null?0:Number($('rail').value)/(imperial?3.28084:1);
@@ -20,7 +22,7 @@ function path(r){ // simplified 3D flight: x east, h up, z south
   for(let n=0;n<500000;n++){
     while(ci<cmds.length&&cmds[ci][0]<=t)cmd=cmds[ci++];
     const R=r.rows[Math.floor(t/.005)],F=R?R.F:0,m=(R||r.rows.at(-1)).m,rho=1.225*Math.pow(Math.max(.1,1-.0065*p[1]/288.15),4.256);
-    const open=r.rec>0&&t>=openT(r)&&t<cutT;
+    const open=r.rec>0&&t>=openT(r)&&t<cutT&&t<relit(r);
     if(n%5===0)row(F);
     if(!free&&Math.hypot(...p)>=Math.max(rail,.01)){free=true;om=[0,0,-.05]}
     const rel=v.map((c,i)=>c-(free?W[i]:0)),V=Math.hypot(...rel),along=rel[0]*u[0]+rel[1]*u[1]+rel[2]*u[2];
@@ -40,7 +42,8 @@ function path(r){ // simplified 3D flight: x east, h up, z south
         const e=cross(u,[Math.sin(b)*cmd[1]/n,Math.cos(b),Math.sin(b)*cmd[2]/n]),d=e.map((c,i)=>c-.01*om[i]),l=Math.hypot(...d),f=l>.07?.07/l:1;
         ctl=d.map(c=>c*f*auth);defl=Math.min(.07,l)*57.3;om=om.map((o,i)=>o+ctl[i]/J*dt)}
       const du=cross(om,u);du.forEach((c,i)=>u[i]+=c*dt);const l=Math.hypot(...u);u.forEach((c,i)=>u[i]=c/l)}else{om=[0,0,0];ctl=[0,0,0];defl=0}
-    t+=dt;if(t>.3&&p[1]<=0)break;
+    t+=dt;if(t>.3&&p[1]<=0){if(!staging.fire.some((x,i)=>x+r.burns[i+1]>t))break;
+      p[1]=0;v.fill(0);om=[0,0,0];u.splice(0,3,0,1,0)} // rest upright until the next stage lights
   }
   row(0);const xs=rows.map(q=>q.x),hit=rows.at(-1).sp;
   const fuel=(r.rows[Math.floor(t/.005)]?.p??0)>.001,underChute=r.rec>0&&t>=openT(r)&&t<cutT,crash=hit>limit;
@@ -183,6 +186,7 @@ function build(r){
     for(let j=0;j<7;j++){const c=puff(clouds,tint,.55);c.position.set(Math.cos(a)*d+(j-3)*13,y+rnd(g*7+j)*14,Math.sin(a)*d+rnd(j+g)*20);const w=28+rnd(g+j*3)*34;c.scale.set(w,w*.6,1)}}
   smoke=[...Array(90)].map(()=>puff(clouds,0xe8e8e8,0));
   P=path(r);
+  if(blowT<Infinity){P.rows=P.rows.filter(q=>q.t<=blowT);Object.assign(P,{time:blowT,hit:P.rows.at(-1).sp,crash:true,fuel:true,stuck:false,blown:true})}
   const {s,L}=layout(),k=4/L;
   rocket=new THREE.Group();scene.add(rocket);
   const body=new THREE.Group();body.scale.setScalar(k);body.position.y=-2;rocket.add(body);
@@ -238,12 +242,12 @@ function build(r){
 function paint(){
   if(!renderer||!rocket)return;
   const [r,un]=lastSim,x=at(t),done=t>=P.time,e=t-P.time,h=x.h;
-  const open=r.rec>0&&t>=openT(r)&&t<cutT&&!done;
+  const open=r.rec>0&&t>=openT(r)&&t<cutT&&t<relit(r)&&!done;
   cut.disabled=!open;
   rocket.visible=!(done&&P.crash);rocket.position.set(x.x,h+2,x.z);
   if(open)rocket.rotation.set(0,0,.12*Math.sin(t*2.2));else rocket.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(...x.u));
   const wet=done&&land.value==='Ocean';
-  crater.visible=done&&(P.crash||P.stuck||wet);
+  crater.visible=done&&!P.blown&&(P.crash||P.stuck||wet);
   if(wet){const q=P.rows.at(-1);crater.position.set(q.x,.1,q.z);crater.scale.setScalar(1+(e%2.5))}
   if(done&&P.stuck){ // nose first, partly buried
     const n=new THREE.Vector3(x.u[0]*.3,-1,x.u[2]*.3).normalize();rocket.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),n);rocket.position.set(x.x,.7,x.z)}
@@ -268,7 +272,7 @@ function paint(){
     const q=at(born);s.position.set(q.x+Math.sin(i*7)*age*.4,Math.max(.5,q.h-1),q.z+Math.cos(i*5)*age*.4);s.scale.setScalar(1.5+age*1.6);s.material.opacity=.65*(1-age/8)});
   boom.forEach((s,i)=>{s.visible=done&&(P.crash||land.value==='Ocean')&&e<(P.crash?3:1.5);if(!s.visible)return;
     const a=i*2.4,sp=3+i%9*1.5,up=4+i*7%13;
-    s.position.set(x.x+Math.cos(a)*sp*e,Math.max(.3,1+up*e-6*e*e),x.z+Math.sin(a)*sp*e);
+    s.position.set(x.x+Math.cos(a)*sp*e,Math.max(.3,h+1+up*e-6*e*e),x.z+Math.sin(a)*sp*e);
     s.scale.setScalar((P.crash?1:.4)*(i?1+i%4:14)*(.6+e*(i?1.2:2)));s.material.opacity=Math.max(0,1-e/(i?3:.6))});
   fuel(r,(r.rows[Math.floor(t/.005)]||r.rows.at(-1)).ps,Math.min(staging.manual?staging.sep.filter(x=>x<=t).length:r.seps.filter(x=>x<=t).length,r.burns.length-1));
   trail.geometry.setDrawRange(0,Math.min(401,Math.floor(t/P.time*400)+1));
@@ -276,7 +280,7 @@ function paint(){
   camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(x.x,h+3,x.z);
   atmosphere();renderer.render(scene,camera);
   stageButtons();sound(x,open,done);
-  const phase=done?(wet&&!P.crash?'Splashdown, floating':P.crash?(P.fuel?'EXPLODED in flames':'SMASHED, no fuel left'):P.stuck?'Stuck in the dirt':'Landed')+` at ${(P.hit*un.v[0]).toFixed(1)} ${un.v[1]}`:x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':t>cutT?'Parachute cut':'Falling';
+  const phase=done?(P.blown?'EXPLODED: detached while the motor was burning':wet&&!P.crash?'Splashdown, floating':P.crash?(P.fuel?'EXPLODED in flames':'SMASHED, no fuel left'):P.stuck?'Stuck in the dirt':'Landed')+` at ${(P.hit*un.v[0]).toFixed(1)} ${un.v[1]}`:x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':t>cutT?'Parachute cut':'Falling';
   hud.textContent=`${phase}   t ${Math.min(t,P.time).toFixed(1)} s\nAltitude ${(h*un.d[0]).toFixed(0)} ${un.d[1]}   speed ${(x.sp*un.v[0]).toFixed(1)} ${un.v[1]}\nX (east) ${(x.x*un.d[0]).toFixed(0)}, north ${(-x.z*un.d[0]).toFixed(0)} ${un.d[1]}`+(fins.value!=='fixed'?`\nFin deflection ${x.defl.toFixed(1)}°`:'')+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
 }
 // Sounds are synthesised, so no audio files are needed
@@ -359,15 +363,28 @@ const mode=document.createElement('select'),modeLabel=document.createElement('la
 mode.append(new Option('Automatic staging','auto'),new Option('Manual staging (buttons)','manual'));modeLabel.append('Staging',mode);box.before(modeLabel);
 det.textContent='Detach booster';ign.textContent='Fire next stage';det.className=ign.className='primary';
 const row=document.createElement('p');row.append(det,' ',ign);box.after(row);
-function restage(){staging.sep=[];staging.fire=[];lastSim=[simulate(lastSim[0].o),lastSim[1]]}
-function press(list){list.push(t);lastSim=[simulate(lastSim[0].o),lastSim[1]];build(lastSim[0]);paint()}
-det.onclick=()=>press(staging.sep);ign.onclick=()=>press(staging.fire);
+function restage(){blowT=Infinity;staging.sep=[];staging.fire=[];lastSim=[simulate(lastSim[0].o),lastSim[1]]}
+const resim=()=>{lastSim=[simulate(lastSim[0].o),lastSim[1]];build(lastSim[0])};
+const landed=()=>t>=P.time&&!P.crash;
+det.onclick=()=>{
+  const r=lastSim[0],n=staging.sep.length,lit=n?staging.fire[n-1]:0,when=landed()?P.time:t;
+  staging.sep.push(when);if(when<lit+r.burns[n])blowT=when;
+  resim();paint();
+};
+ign.onclick=()=>{
+  if(landed()){t=Math.max(t,P.time+.05);staging.fire.push(t)}else staging.fire.push(t);
+  resim();paint();
+  if(!id){btn.textContent='Pause';last=performance.now();id=requestAnimationFrame(frame)}
+};
 mode.onchange=()=>{staging.manual=mode.value==='manual';if(staging.manual)$('speed').value='0.25';if(rocket){stop();t=0;cutT=Infinity;cmds=[];restage();build(lastSim[0]);paint()}};
 function stageButtons(){
-  const r=lastSim[0],many=r.burns.length>1,i=staging.sep.length,lit=i?staging.fire[i-1]:0,live=id&&t<r.openAt;
+  const r=lastSim[0],many=r.burns.length>1,i=staging.sep.length,lit=i?staging.fire[i-1]:0;
+  // allowed in flight before the canopy opens, after it is cut, or after a safe landing
+  const ok=blowT===Infinity&&(landed()||(id&&(t<r.openAt||t>cutT||t>=relit(r))));
   modeLabel.hidden=!many;row.hidden=!many||!staging.manual;
-  det.disabled=!(live&&i<r.burns.length-1&&lit!==undefined&&t>=lit+r.burns[i]);
-  ign.disabled=!(live&&i>staging.fire.length);
+  det.disabled=!(ok&&i<r.burns.length-1&&lit!==undefined&&t>=lit&&t>0);
+  ign.disabled=!(ok&&i>staging.fire.length);
+  for(const b of [det,ign])b.style.opacity=b.disabled?.35:1;
 }
 // One small fuel bar per stage, stacked like the rocket: top stage above, stage 1 at the bottom
 function fuel(r,levels,gone){
@@ -386,7 +403,7 @@ addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
   wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 29`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 30`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
