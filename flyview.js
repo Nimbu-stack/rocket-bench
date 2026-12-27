@@ -9,7 +9,9 @@ const openT=r=>r.openAt;
 let blowT=Infinity; // booster detached while its motor was burning
 const relit=r=>Math.min(Infinity,...staging.fire.filter(x=>x>r.openAt)); // firing again throws the canopy off
 let P,angle=0,dir=270,cutT=Infinity,cmds=[],boom=[],arrow; // degrees; wind comes FROM dir
-function path(r){ // simplified 3D flight: x east, h up, z south
+const SAFE=10; // m/s: a harder hit damages the rocket, so it cannot relaunch
+function path(r){
+  let flown=false,motorHit=false; // simplified 3D flight: x east, h up, z south
   const M=MOTORS[$('motor').value],A=Math.PI*r.D**2/4,cd=Number($('cd').value),rail=r.rail==null?0:Number($('rail').value)/(imperial?3.28084:1);
   const cg=(r.cg0+r.cg1)/2,s=r.cp==null?-r.D:r.cp-cg,cn=r.cn||2;
   let J=0;for(const p of project.parts){const c=centroid(p,layout().s.find(q=>q.p===p)?.x);J+=mass(p)*((c-cg)**2+(p.len||p.root||0)**2/12)}
@@ -45,12 +47,15 @@ function path(r){ // simplified 3D flight: x east, h up, z south
         const e=cross(u,T),d=e.map((c,i)=>c-.01*om[i]),l=Math.hypot(...d),f=l>.07?.07/l:1;
         ctl=d.map(c=>c*f*auth);defl=Math.min(.07,l)*57.3;om=om.map((o,i)=>o+ctl[i]/J*dt)}
       const du=cross(om,u);du.forEach((c,i)=>u[i]+=c*dt);const l=Math.hypot(...u);u.forEach((c,i)=>u[i]=c/l)}else{om=[0,0,0];ctl=[0,0,0];defl=0}
-    t+=dt;if(t>.3&&p[1]<=0){if(!staging.fire.some((x,i)=>x<Infinity&&x+r.burns[i+1]>t))break;
-      p[1]=0;v.fill(0);om=[0,0,0];u.splice(0,3,0,1,0)} // rest upright until the next stage lights
+    t+=dt;if(p[1]>1)flown=true;
+    if(t>.3&&p[1]<=0){
+      if(flown&&(F>0||Math.hypot(...v)>SAFE)){motorHit=F>0;break} // too hard, or under power: no bounce
+      if(!staging.fire.some((x,i)=>x<Infinity&&x+r.burns[i+1]>t)&&!(F>0&&!flown))break;
+      p[1]=0;v.fill(0);om=[0,0,0];u.splice(0,3,0,1,0);flown=false} // safe landing: wait upright for the next stage
   }
   row(0);const xs=rows.map(q=>q.x),hit=rows.at(-1).sp;
-  const fuel=(r.rows[Math.floor(t/.005)]?.p??0)>.001,underChute=r.rec>0&&t>=openT(r)&&t<cutT,crash=hit>limit;
-  return{rows,time:t,hit,crash,fuel,stuck:!crash&&!fuel&&!underChute,min:Math.min(0,...xs),max:Math.max(0,...xs)};
+  const fuel=(r.rows[Math.floor(t/.005)]?.p??0)>.001,underChute=r.rec>0&&t>=openT(r)&&t<cutT,crash=motorHit||hit>limit;
+  return{rows,time:t,hit,crash,motorHit,fuel:fuel||motorHit,stuck:!crash&&!underChute&&(!fuel||hit>SAFE),min:Math.min(0,...xs),max:Math.max(0,...xs)};
 }
 const at=time=>time>=P.time?P.rows.at(-1):P.rows[Math.max(0,Math.min(P.rows.length-1,Math.floor(time/.01)))];
 let limit=40,crater; // m/s
@@ -297,7 +302,7 @@ function paint(){
   camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(x.x,h+3,x.z);
   atmosphere();renderer.render(scene,camera);
   airflow(x);stageButtons();sound(x,open,done);
-  const phase=done?(P.blown?'EXPLODED: detached while the motor was burning':wet&&!P.crash?'Splashdown, floating':P.crash?(P.fuel?'EXPLODED in flames':'SMASHED, no fuel left'):P.stuck?'Stuck in the dirt':'Landed')+` at ${(P.hit*un.v[0]).toFixed(1)} ${un.v[1]}`:x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':t>cutT?'Parachute cut':'Falling';
+  const phase=done?(P.motorHit?'EXPLODED: hit the ground with the motor running':P.blown?'EXPLODED: detached while the motor was burning':wet&&!P.crash?'Splashdown, floating':P.crash?(P.fuel?'EXPLODED in flames':'SMASHED, no fuel left'):P.stuck?'Stuck in the dirt':'Landed')+` at ${(P.hit*un.v[0]).toFixed(1)} ${un.v[1]}`:x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':t>cutT?'Parachute cut':'Falling';
   const extra=`\nWind here ${(x.w*un.v[0]).toFixed(1)} ${un.v[1]}   Mach ${x.ma.toFixed(2)}`;
   hud.textContent=extra.slice(1)+`\n${phase}   t ${Math.min(t,P.time).toFixed(1)} s\nAltitude ${(h*un.d[0]).toFixed(0)} ${un.d[1]}   speed ${(x.sp*un.v[0]).toFixed(1)} ${un.v[1]}\nX (east) ${(x.x*un.d[0]).toFixed(0)}, north ${(-x.z*un.d[0]).toFixed(0)} ${un.d[1]}`+(fins.value!=='fixed'?`\nFin deflection ${x.defl.toFixed(1)}°`:'')+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
 }
@@ -383,7 +388,7 @@ det.textContent='Detach booster';ign.textContent='Fire next stage';det.className
 const row=document.createElement('p');row.append(det,' ',ign);box.after(row);
 function restage(){blowT=Infinity;staging.sep=[];staging.fire=[];lastSim=[simulate(lastSim[0].o),lastSim[1]]}
 const resim=()=>{lastSim=[simulate(lastSim[0].o),lastSim[1]];build(lastSim[0])};
-const landed=()=>t>=P.time&&!P.crash;
+const landed=()=>t>=P.time&&!P.crash&&P.hit<=SAFE;
 det.onclick=()=>{
   const r=lastSim[0],n=staging.sep.length,lit=n?staging.fire[n-1]:0,when=landed()?P.time:t;
   staging.sep.push(when);if(lit===undefined)staging.fire.push(Infinity); // dropped unfired: it can never light
@@ -399,7 +404,7 @@ mode.onchange=()=>{staging.manual=mode.value==='manual';if(staging.manual)$('spe
 function stageButtons(){
   const r=lastSim[0],many=r.burns.length>1,i=staging.sep.length,lit=i?staging.fire[i-1]:0;
   // allowed in flight before the canopy opens, after it is cut, or after a safe landing
-  const ok=blowT===Infinity&&(landed()||(id&&(t<r.openAt||t>cutT||t>=relit(r))));
+  const ok=blowT===Infinity&&!(t>=P.time&&!landed())&&(landed()||(id&&(t<r.openAt||t>cutT||t>=relit(r))));
   modeLabel.hidden=!many;row.hidden=!many||!staging.manual;
   det.disabled=!(ok&&i<r.burns.length-1&&(lit===undefined||t>=lit)&&t>0);
   ign.disabled=!(ok&&i>staging.fire.length);
@@ -446,7 +451,7 @@ addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
   airLabels(u);wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 33`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 34`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
