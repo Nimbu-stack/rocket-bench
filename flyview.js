@@ -64,6 +64,7 @@ wrap5.append('Rocket explodes if it hits faster than (m/s)',inp5);box.before(wra
 inp5.oninput=()=>{const v=inp5.value/lastSim[1].v[0];if(!(v>=4.9&&v<=300)){toast('Use 5 to 300 m/s (17 to 984 ft/s)');return}limit=v;inp.oninput()};
 const end=()=>P.time+(land.value==='Ocean'?7:P.crash?3:0);
 let tower,drops=[];
+const tailAt=time=>drops.reduce((y,d)=>time>d.at?d.tail:y,-2); // drops are in separation order
 function buildTower(){ // two holding arms and a supply cable, released at liftoff
   drop(tower);tower=new THREE.Group();scene.add(tower);
   const {s,L}=layout(),R=Math.max(...s.map(q=>q.p.dia))/2*4/L,reach=2.8-R;
@@ -226,7 +227,7 @@ function build(r){
     const end=i?a[i-1].x:1e9,own=body.children.filter(m=>{const x=L-m.position.y;return x>=q.x-1e-6&&x<end-1e-6});
     const copy=new THREE.Group(),inner2=new THREE.Group();inner2.scale.setScalar(k);inner2.position.y=-2;copy.add(inner2);
     own.forEach(m=>{const c=m.clone();c.geometry=m.geometry.clone();c.material=m.material.clone();inner2.add(c)});scene.add(copy);
-    return{own,copy,at:r.seps[i]}});
+    return{own,copy,at:r.seps[i],tail:-2+(L-q.x)*k}});
   flame=mesh(new THREE.ConeGeometry(.22,1.6,16),0xffb547,rocket,true);flame.rotation.x=Math.PI;
   inner=mesh(new THREE.ConeGeometry(.11,1,12),0xfff6c0,rocket,true);inner.rotation.x=Math.PI;
   glow=puff(rocket,0xff8a20,.9,true);
@@ -297,14 +298,14 @@ function paint(){
   finMeshes.forEach(m=>{const a=m.rotation.y,d=local.x*Math.cos(a)-local.z*Math.sin(a);m.rotation.x=(d||0)*amp});
   drops.forEach(d=>{const gone=t>d.at;d.own.forEach(m=>m.visible=!gone);d.copy.visible=gone;if(!gone)return;
     const q=at(d.at),age=t-d.at;d.copy.position.set(q.x+age*1.5,Math.max(.3,q.h+2+q.v*age-4.9*age*age),q.z);d.copy.rotation.z=age*2});
-  flame.visible=x.F>0;flame.scale.y=.7+Math.min(1,x.F/20)+.2*Math.sin(t*60);flame.position.y=-2-.8*flame.scale.y;
-  inner.visible=glow.visible=flame.visible;inner.scale.y=flame.scale.y;inner.position.y=-2-.5*flame.scale.y;
-  glow.position.y=-2.4;glow.scale.setScalar(1.6+.4*Math.sin(t*47));
+  flame.visible=x.F>0;flame.scale.y=.7+Math.min(1,x.F/20)+.2*Math.sin(t*60);const nozzle=tailAt(t);flame.position.y=nozzle-.8*flame.scale.y;
+  inner.visible=glow.visible=flame.visible;inner.scale.y=flame.scale.y;inner.position.y=nozzle-.5*flame.scale.y;
+  glow.position.y=nozzle-.4;glow.scale.setScalar(1.6+.4*Math.sin(t*47));
   if(t>cutT){const c=at(cutT),age=t-cutT,b=dir*Math.PI/180;
     chute.visible=true;chute.position.set(c.x-wind*Math.sin(b)*age,Math.max(-2,c.h+2-3*age),c.z+wind*Math.cos(b)*age);chute.rotation.z=.5*Math.sin(age*3)}
   else{chute.visible=open;chute.position.set(x.x,h+2,x.z);chute.rotation.z=.07*Math.sin(t*2.2)}
   smoke.forEach((s,i)=>{const born=i/smoke.length*r.burn,age=t-born;s.visible=age>0&&age<8&&at(born).F>0;if(!s.visible)return;
-    const q=at(born);s.position.set(q.x+Math.sin(i*7)*age*.4,Math.max(.5,q.h-1),q.z+Math.cos(i*5)*age*.4);s.scale.setScalar(1.5+age*1.6);s.material.opacity=.65*(1-age/8)});
+    const q=at(born);s.position.set(q.x+Math.sin(i*7)*age*.4,Math.max(.5,q.h+1+tailAt(born)),q.z+Math.cos(i*5)*age*.4);s.scale.setScalar(1.5+age*1.6);s.material.opacity=.65*(1-age/8)});
   boom.forEach((s,i)=>{s.visible=done&&(P.crash||land.value==='Ocean')&&e<(P.crash?3:1.5);if(!s.visible)return;
     const a=i*2.4,sp=3+i%9*1.5,up=4+i*7%13;
     s.position.set(x.x+Math.cos(a)*sp*e,Math.max(.3,h+1+up*e-6*e*e),x.z+Math.sin(a)*sp*e);
@@ -464,7 +465,7 @@ addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
   airLabels(u);wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 36`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 37`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
