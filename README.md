@@ -1,2 +1,2 @@
 # rocket-bench
-Open rocket sim for android 
+rocket sim for android 
