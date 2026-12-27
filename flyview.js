@@ -18,15 +18,16 @@ function path(r){ // simplified 3D flight: x east, h up, z south
   const u=[Math.sin(a)*dx,Math.cos(a),Math.sin(a)*dz],p=[0,0,0],v=[0,0,0],W=[Wx,0,Wz];let om=[0,0,0],t=0,free=false;
   const dt=.002,rows=[],cross=(q,w)=>[q[1]*w[2]-q[2]*w[1],q[2]*w[0]-q[0]*w[2],q[0]*w[1]-q[1]*w[0]];
   let ctl=[0,0,0],defl=0,ci=0,cmd=[0,0,0];
-  const row=F=>rows.push({ctl:[...ctl],defl,t,F,x:p[0],h:Math.max(0,p[1]),z:p[2],v:v[1],sp:Math.hypot(...v),u:[...u]});
+  const row=F=>rows.push({ctl:[...ctl],defl,t,F,x:p[0],h:Math.max(0,p[1]),z:p[2],v:v[1],sp:Math.hypot(...v),w:Math.hypot(W[0],W[2]),wx:W[0],wz:W[2],ma:Math.hypot(...v)/airAt(p[1]).a,u:[...u]});
   for(let n=0;n<500000;n++){
     while(ci<cmds.length&&cmds[ci][0]<=t)cmd=cmds[ci++];
-    const R=r.rows[Math.floor(t/.005)],F=R?R.F:0,m=(R||r.rows.at(-1)).m,rho=1.225*Math.pow(Math.max(.1,1-.0065*p[1]/288.15),4.256);
+    const R=r.rows[Math.floor(t/.005)],F=R?R.F:0,m=(R||r.rows.at(-1)).m,sky2=airAt(p[1]),rho=sky2.rho,gw=windAt(wind,p[1],t);
+    W[0]=-Math.sin(b+gw.turn)*gw.v;W[2]=Math.cos(b+gw.turn)*gw.v;
     const open=r.rec>0&&t>=openT(r)&&t<cutT&&t<relit(r);
     if(n%5===0)row(F);
     if(!free&&Math.hypot(...p)>=Math.max(rail,.01)){free=true;om=[0,0,-.05]}
     const rel=v.map((c,i)=>c-(free?W[i]:0)),V=Math.hypot(...rel),along=rel[0]*u[0]+rel[1]*u[1]+rel[2]*u[2];
-    const wn=rel.map((c,i)=>free&&!open?c-along*u[i]:0),kn=.5*rho*V*A*cn,kd=.5*rho*V*(cd*A+(open?r.rec:0));
+    const wn=rel.map((c,i)=>free&&!open?c-along*u[i]:0),kn=.5*rho*V*A*cn,kd=.5*rho*V*(cd*A*machCd(V/sky2.a)+(open?r.rec:0));
     const stall=Math.min(1,.17*V/(Math.hypot(...wn)||1));
     const acc=u.map((c,i)=>(F*c-kn*stall*wn[i])/m-(i===1?9.80665:0));
     if(!free){const f=Math.max(0,acc[0]*u[0]+acc[1]*u[1]+acc[2]*u[2]);u.forEach((c,i)=>acc[i]=f*c)}
@@ -279,31 +280,32 @@ function paint(){
   camera.position.set(Math.sin(phi)*Math.sin(theta),Math.cos(phi),Math.sin(phi)*Math.cos(theta)).multiplyScalar(done&&P.crash?Math.max(dist,35):dist).add(new THREE.Vector3(x.x,h+2,x.z));
   camera.position.y=Math.max(.5,camera.position.y);camera.lookAt(x.x,h+3,x.z);
   atmosphere();renderer.render(scene,camera);
-  stageButtons();sound(x,open,done);
+  airflow(x);stageButtons();sound(x,open,done);
   const phase=done?(P.blown?'EXPLODED: detached while the motor was burning':wet&&!P.crash?'Splashdown, floating':P.crash?(P.fuel?'EXPLODED in flames':'SMASHED, no fuel left'):P.stuck?'Stuck in the dirt':'Landed')+` at ${(P.hit*un.v[0]).toFixed(1)} ${un.v[1]}`:x.F>0?'Boost':x.v>0?'Coast':open?'Descent with recovery':t>cutT?'Parachute cut':'Falling';
-  hud.textContent=`${phase}   t ${Math.min(t,P.time).toFixed(1)} s\nAltitude ${(h*un.d[0]).toFixed(0)} ${un.d[1]}   speed ${(x.sp*un.v[0]).toFixed(1)} ${un.v[1]}\nX (east) ${(x.x*un.d[0]).toFixed(0)}, north ${(-x.z*un.d[0]).toFixed(0)} ${un.d[1]}`+(fins.value!=='fixed'?`\nFin deflection ${x.defl.toFixed(1)}°`:'')+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
+  const extra=`\nWind here ${(x.w*un.v[0]).toFixed(1)} ${un.v[1]}   Mach ${x.ma.toFixed(2)}`;
+  hud.textContent=extra.slice(1)+`\n${phase}   t ${Math.min(t,P.time).toFixed(1)} s\nAltitude ${(h*un.d[0]).toFixed(0)} ${un.d[1]}   speed ${(x.sp*un.v[0]).toFixed(1)} ${un.v[1]}\nX (east) ${(x.x*un.d[0]).toFixed(0)}, north ${(-x.z*un.d[0]).toFixed(0)} ${un.d[1]}`+(fins.value!=='fixed'?`\nFin deflection ${x.defl.toFixed(1)}°`:'')+(r.cp==null||(r.cp-r.cg0)/r.D<1?'\nUnstable design: a real flight would not be straight.':'');
 }
 // Sounds are synthesised, so no audio files are needed
-let ac,noise,roar,air,heard={};
+let ac,noise,roar,hiss,heard={};
 const snd=document.createElement('input');snd.type='checkbox';snd.checked=true;snd.style.cssText='display:inline;width:24px;min-height:24px;vertical-align:middle';
 const sndLabel=document.createElement('label');sndLabel.append(snd,' Sound effects');box.after(sndLabel);
 function chain(type,freq,gain){const src=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();src.buffer=noise;f.type=type;f.frequency.value=freq;g.gain.value=gain;src.connect(f).connect(g).connect(ac.destination);return{src,f,g}}
 function startAudio(){
   try{
     if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();noise=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-      roar=chain('lowpass',500,0);air=chain('bandpass',700,0);for(const n of[roar,air]){n.src.loop=true;n.src.start()}}
+      roar=chain('lowpass',500,0);hiss=chain('bandpass',700,0);for(const n of[roar,hiss]){n.src.loop=true;n.src.start()}}
     ac.resume();
   }catch{ac=null}
 }
 function burst(type,freq,len,vol,to=freq){const n=chain(type,freq,vol),now=ac.currentTime;n.f.frequency.exponentialRampToValueAtTime(to,now+len);n.g.gain.setValueAtTime(vol,now);n.g.gain.exponentialRampToValueAtTime(.001,now+len);n.src.start();n.src.stop(now+len)}
 function tone(freq,len,vol){const o=ac.createOscillator(),g=ac.createGain(),now=ac.currentTime;o.frequency.setValueAtTime(freq,now);o.frequency.exponentialRampToValueAtTime(freq/3,now+len);g.gain.setValueAtTime(vol,now);g.gain.exponentialRampToValueAtTime(.001,now+len);o.connect(g).connect(ac.destination);o.start();o.stop(now+len)}
-function quiet(){if(ac){roar.g.gain.value=0;air.g.gain.value=0}}
+function quiet(){if(ac){roar.g.gain.value=0;hiss.g.gain.value=0}}
 function sound(x,open,done){
   if(!ac||!id||!snd.checked){quiet();return}
   if(t<heard.t)heard={};
   const cutNow=t>cutT;
   roar.g.gain.value=x.F>0?Math.min(.9,.3+x.F/40):0;roar.f.frequency.value=350+x.F*18+Math.random()*120;
-  air.g.gain.value=done?0:Math.min(.2,x.sp/250)+(sky.value==='Rain'?.12:0);
+  hiss.g.gain.value=done?0:Math.min(.2,x.sp/250)+(sky.value==='Rain'?.12:0);
   if(!heard.go){tone(200,.15,.5);burst('highpass',1800,.1,.4);burst('lowpass',900,.6,.7,200)} // arms release, ignition
   if(open&&!heard.open){burst('highpass',1200,.2,.6);tone(140,.25,.5)}
   if(cutNow&&!heard.cut)tone(1200,.08,.4);
@@ -398,12 +400,36 @@ function fuel(r,levels,gone){
     d.firstChild.textContent=`${name} ${(left*100).toFixed(0)}%, ${show(r.props[i]*left,'mass')} ${unit('mass')}${i<gone?' (dropped)':''}`;
     d.style.opacity=i<gone?.5:1;const f=d.lastChild.firstChild;f.style.width=left*100+'%';f.style.background=left>.5?'#4cd964':left>.2?'#ffb547':'#ff5544'});
 }
+// Air settings
+const rerun=()=>$('motor').dispatchEvent(new Event('input'));
+const field=(title,el)=>{const l=document.createElement('label'),c=document.createElement('span');c.textContent=title;l.append(c,el);box.before(l);return c};
+const gusts=document.createElement('select');gusts.append(new Option('Steady','0'),new Option('Light gusts','0.2'),new Option('Strong gusts','0.45'));
+const site=document.createElement('input'),temp=document.createElement('input');site.type=temp.type='number';site.value=0;temp.value=15;
+field('Gusts',gusts);const siteCap=field('',site),tempCap=field('',temp);
+const tick=(text,on)=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=on;c.style.cssText=snd.style.cssText;l.append(c,' '+text);box.before(l);return c};
+const shear=tick('Wind gets stronger with height',true),streaks=tick('Show airflow',true);
+function airLabels(u){
+  siteCap.textContent=`Launch site height above sea level (${u.d[1]})`;site.value=Math.round(air.site*u.d[0]);
+  tempCap.textContent=`Ground temperature (${imperial?'°F':'°C'})`;temp.value=Math.round(imperial?air.temp*9/5+32:air.temp);
+}
+gusts.onchange=()=>{air.gust=+gusts.value;rerun()};shear.onchange=()=>{air.shear=shear.checked;rerun()};streaks.onchange=()=>paint();
+site.onchange=()=>{const v=site.value/lastSim[1].d[0];if(v>=0&&v<=4000){air.site=v;rerun()}else toast('Site height must be 0 to 4000 m (13123 ft)')};
+temp.onchange=()=>{const v=imperial?(temp.value-32)*5/9:+temp.value;if(v>=-30&&v<=50){air.temp=v;rerun()}else toast('Temperature must be -30 to 50 °C (-22 to 122 °F)')};
+let flow;
+function airflow(x){ // streaks drifting with the local wind
+  if(!flow){flow=new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(900),3)),new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.45}));flow.frustumCulled=false;scene.add(flow)}
+  flow.visible=streaks.checked&&x.w>.1;if(!flow.visible)return;
+  const a=flow.geometry.attributes.position,time=performance.now()/1000,wrap=v=>((v%30)+30)%30-15,len=Math.min(2.5,x.w*.2);
+  for(let i=0;i<150;i++){const px=x.x+wrap(rnd(i)*30+x.wx*time),py=x.h+2+wrap(rnd(i+1)*30),pz=x.z+wrap(rnd(i+2)*30+x.wz*time);
+    a.setXYZ?.(i*2,px,py,pz);a.setXYZ?.(i*2+1,px+x.wx/x.w*len,py,pz+x.wz/x.w*len)}
+  a.needsUpdate=true;
+}
 const base=graphs;
 addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
-  wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 30`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  airLabels(u);wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 31`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;

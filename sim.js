@@ -44,6 +44,19 @@ function stages(o){
   let t0=0;for(const g of list){g.t0=t0;t0+=g.burn}
   return list;
 }
+// Air model. site: launch altitude (m), temp: ground temperature (°C)
+const air={site:0,temp:15,gust:0,shear:true};
+function airAt(h){
+  const T=air.temp+273.15-.0065*Math.max(0,h),p=101325*Math.pow(Math.max(.1,1-.0065*(air.site+Math.max(0,h))/288.15),5.2559);
+  return{rho:p/(287.05*T),a:Math.sqrt(1.4*287.05*T)};
+}
+// Rough drag rise near the speed of sound (a generic shape, not measured for this rocket)
+const machCd=M=>M<.8?1:M<1.1?1+(M-.8)*2.6:Math.max(1.35,1.78-(M-1.1)*.5);
+// speed is what a mast 10 m up would read; 1/7 power law above it
+function windAt(speed,h,t){
+  const k=air.shear?Math.pow(Math.min(600,Math.max(1,h))/10,1/7):1,g=air.gust;
+  return{v:Math.max(0,speed*k*(1+g*(.6*Math.sin(1.3*t+.05*h)+.4*Math.sin(3.7*t+.11*h)))),turn:g*.6*Math.sin(.8*t+.03*h)};
+}
 const staging={manual:false,sep:[],fire:[]}; // button times in seconds
 function simulate(o){
   const S=stages(o),first=S[0],top=S.at(-1),c=top.M.curve,w=[...first.w];
@@ -60,11 +73,11 @@ function simulate(o){
   let j=0,t=0,h=0,v=0,apogee=0,tApo=0,vmax=0,amax=0,rail=null,vDep=null,liftoff=false,end=first.burn,openAt=Infinity;
   while(t<1000){
     while(j<S.length-1&&t>=sp[j+1])j++;
-    const N=S[j],on=t>=ig[j],F=on?thrust(N.M.curve,t-ig[j]):0,left=N.M.prop*(on?1-impulse(N.M.curve,t-ig[j])/N.I:1),m=load(j,left).m,rho=1.225*Math.pow(Math.max(.1,1-.0065*h/288.15),4.256);
+    const N=S[j],on=t>=ig[j],F=on?thrust(N.M.curve,t-ig[j]):0,left=N.M.prop*(on?1-impulse(N.M.curve,t-ig[j])/N.I:1),m=load(j,left).m,A=airAt(h),rho=A.rho;
     if(on)end=Math.max(end,ig[j]+N.burn);
     if(t>=end+o.delay)openAt=Math.min(openAt,t);
     const open=t>=openAt;if(open&&vDep===null)vDep=Math.abs(v);
-    const k=.5*rho*(body+(open?rec:0));
+    const k=.5*rho*(body*machCd(Math.abs(v)/A.a)+(open?rec:0));
     if(!liftoff&&F>m*g)liftoff=true;
     if(!liftoff&&t>first.burn)break;
     let nv=liftoff?(v+(F/m-g)*dt)/(1+k*Math.abs(v)*dt/m):0;
