@@ -37,10 +37,12 @@ function path(r){ // simplified 3D flight: x east, h up, z south
       if(fins.value==='active'&&cn>2){const fp=project.parts.find(q=>q.type==='fins'),arm=Math.abs(fp.pos+fp.root/2-cg),max=.5*rho*V*V*A*(cn-2)*arm*.175;
         const err=cross(u,[0,1,0]),want=err.map((e,i)=>J*(40*e-10*om[i])),size=Math.hypot(...want),f=size>max?max/size:1;
         if(max>0){ctl=want.map(w=>w*f);defl=10*Math.min(1,size/max);om=om.map((o,i)=>o+ctl[i]/J*dt)}}
-      if(fins.value==='manual'&&F>0&&cn>2){ // stick picks a tilt (up to 30 degrees); fins ease toward it
+      if(fins.value==='manual'&&cn>2&&(F>0||cmd[1]||cmd[2])){ // stick picks a tilt (up to 30 degrees); fins ease toward it
         const fp=project.parts.find(q=>q.type==='fins'),auth=.5*rho*V*V*A*(cn-2)*Math.abs(fp.pos+fp.root/2-cg);
         const mag=Math.min(1,Math.hypot(cmd[1],cmd[2])),b=mag*.52,n=Math.hypot(cmd[1],cmd[2])||1;
-        const e=cross(u,[Math.sin(b)*cmd[1]/n,Math.cos(b),Math.sin(b)*cmd[2]/n]),d=e.map((c,i)=>c-.01*om[i]),l=Math.hypot(...d),f=l>.07?.07/l:1;
+        let T=[Math.sin(b)*cmd[1]/n,Math.cos(b),Math.sin(b)*cmd[2]/n];
+        if(F<=0){const q=rel.map((c,i)=>c/(V||1)+[cmd[1],0,cmd[2]][i]*.5),l=Math.hypot(...q)||1;T=q.map(c=>c/l)} // coasting: bend the flight path
+        const e=cross(u,T),d=e.map((c,i)=>c-.01*om[i]),l=Math.hypot(...d),f=l>.07?.07/l:1;
         ctl=d.map(c=>c*f*auth);defl=Math.min(.07,l)*57.3;om=om.map((o,i)=>o+ctl[i]/J*dt)}
       const du=cross(om,u);du.forEach((c,i)=>u[i]+=c*dt);const l=Math.hypot(...u);u.forEach((c,i)=>u[i]=c/l)}else{om=[0,0,0];ctl=[0,0,0];defl=0}
     t+=dt;if(t>.3&&p[1]<=0){if(!staging.fire.some((x,i)=>x<Infinity&&x+r.burns[i+1]>t))break;
@@ -115,16 +117,22 @@ const pick=(title,obj)=>{const l=document.createElement('label'),e=document.crea
 const land=pick('Terrain',LAND),sky=pick('Weather (looks only)',WEATHER);
 let world,dome,fall,fallData=[];
 const rnd=i=>(Math.sin(i*91.7)*43758.5%1+1)%1;
-const shape=(geo,color,x,y,z,o={})=>{const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color,roughness:.9,flatShading:true,...o}));m.position.set(x,y,z);world.add(m);return m};
+const shape=(geo,color,x,y,z,o={})=>{const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color,roughness:.9,flatShading:true,...o}));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;world.add(m);return m};
 function scenery(){
   drop(world);world=new THREE.Group();scene.add(world);
   const [top,mid,low,sc,sp,hp,far,,]=WEATHER[sky.value],T=land.value,night=sky.value==='Night';
   scene.fog=new THREE.Fog(new THREE.Color(low),far*.15,far);
   dome=new THREE.Mesh(new THREE.SphereGeometry(5000,32,20),new THREE.MeshBasicMaterial({side:THREE.BackSide,fog:false,depthWrite:false,map:tex(4,512,c=>{const g=c.createLinearGradient(0,0,0,512);g.addColorStop(0,top);g.addColorStop(.36,mid);g.addColorStop(.5,low);g.addColorStop(1,low);c.fillStyle=g;c.fillRect(0,0,4,512)})}));world.add(dome);
-  const sun=new THREE.DirectionalLight(sc,sp);sun.position.set(-4,2,-5);world.add(sun,new THREE.HemisphereLight(new THREE.Color(mid),LAND[T],hp));
+  const sun=new THREE.DirectionalLight(sc,sp);sun.position.set(-30,sky.value==='Sunset'?25:60,-35);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+  Object.assign(sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30,far:200});sun.shadow.bias=-.001;world.add(sun,new THREE.HemisphereLight(new THREE.Color(mid),LAND[T],hp));
   if(!['Cloudy','Rain','Snow'].includes(sky.value))for(const [w,h,o] of [[1100,1100,.9],[380,380,1],[3400,60,.5]]){ // sun, halo, lens streak
     const f=puff(dome,sc,o,true);f.material.fog=false;f.position.set(-2900,sky.value==='Sunset'?500:1600,-3600);f.scale.set(w,h,1)}
   shape(new THREE.PlaneGeometry(9000,9000),sky.value==='Snow'&&T!=='Ocean'?0xe8edf2:LAND[T],0,0,0,T==='Ocean'?{metalness:.7,roughness:.18}:{}).rotation.x=-Math.PI/2;
+  const ground=world.children.at(-1);ground.receiveShadow=true;ground.material.flatShading=false;
+  const speckle=tex(256,256,c=>{c.fillStyle='#ddd';c.fillRect(0,0,256,256);for(let i=0;i<5000;i++){const v=Math.floor(150+rnd(i)*105);c.fillStyle=`rgb(${v},${v},${v})`;const r=1+rnd(i+2)*4;c.fillRect(rnd(i+4)*256,rnd(i+8)*256,r,r)}});
+  speckle.wrapS=speckle.wrapT=THREE.RepeatWrapping;speckle.repeat.set(300,300);
+  if(T==='Ocean'){ground.material.bumpMap=speckle;ground.material.bumpScale=.8;ripple=speckle}else{ground.material.map=speckle;ripple=null}
+  try{const pm=new THREE.PMREMGenerator(renderer);scene.environment?.dispose?.();scene.environment=pm.fromEquirectangular(dome.material.map).texture;pm.dispose()}catch{} // reflections are optional
   shape(new THREE.CylinderGeometry(4,4.4,.4,32),0x6b6b70,0,.2,0,{metalness:.4,roughness:.5});
   const windows=T==='City'&&tex(64,128,c=>{c.fillStyle='#6d7b8c';c.fillRect(0,0,64,128);for(let y=4;y<128;y+=10)for(let x=4;x<64;x+=12){c.fillStyle=rnd(x*y)>(night?.45:.8)?'#ffdf8a':'#2b3a4d';c.fillRect(x,y,8,6)}});
   for(let i=0;i<190;i++){
@@ -146,7 +154,9 @@ function scenery(){
       dome.add(new THREE.Points(geo,new THREE.PointsMaterial({color:0xffffff,size:2,sizeAttenuation:false,fog:false})))}
     else{fall=n===2?new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color:0xaac4e6,transparent:true,opacity:.6})):new THREE.Points(geo,new THREE.PointsMaterial({color:0xffffff,size:.25}));fall.frustumCulled=false;world.add(fall)}}
 }
+let ripple;
 function atmosphere(){
+  if(ripple)ripple.offset.set(performance.now()/40000,performance.now()/60000);
   dome.position.copy(camera.position);
   if(!fall)return;const a=fall.geometry.attributes.position,rain=sky.value==='Rain',time=performance.now()/1000;
   fallData.forEach(([x,y,z],i)=>{const h=((y-time*(rain?38:4))%60+60)%60-30;
@@ -154,13 +164,14 @@ function atmosphere(){
   a.needsUpdate=true;fall.position.copy(camera.position);
 }
 const flies=r=>r.liftoff&&r.apogee>=2;
-const mesh=(g,color,parent,basic)=>{const m=new THREE.Mesh(g,new(basic?THREE.MeshBasicMaterial:THREE.MeshStandardMaterial)(basic?{color,side:THREE.DoubleSide}:{color,side:THREE.DoubleSide,roughness:.35,metalness:.25}));parent.add(m);return m};
+const mesh=(g,color,parent,basic)=>{const m=new THREE.Mesh(g,new(basic?THREE.MeshBasicMaterial:THREE.MeshStandardMaterial)(basic?{color,side:THREE.DoubleSide}:{color,side:THREE.DoubleSide,roughness:.35,metalness:.25}));m.castShadow=!basic;parent.add(m);return m};
 function setup(){
   if(renderer)return true;
   try{renderer=new THREE.WebGLRenderer({antialias:true})}catch{hud.textContent='3D needs WebGL and the Three.js library. Go online once, then reload.';return false}
   renderer.setPixelRatio(Math.min(devicePixelRatio,2));box.prepend(renderer.domElement);
   scene=new THREE.Scene();scene.background=new THREE.Color(0x3f6f9f);
   camera=new THREE.PerspectiveCamera(45,1,1,20000);
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
   soft=tex(64,64,c=>{const g=c.createRadialGradient(32,32,2,32,32,32);g.addColorStop(0,'#fff');g.addColorStop(.5,'#fff9');g.addColorStop(1,'#fff0');c.fillStyle=g;c.fillRect(0,0,64,64)});
   scenery();
@@ -259,8 +270,13 @@ function paint(){
     const n=new THREE.Vector3(1,.15+.08*Math.sin(t*2.3),.2*Math.sin(t*.7)).normalize();
     rocket.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),n);rocket.position.set(x.x,.3+.18*Math.sin(t*2),x.z);
     if(r.rec>0&&P.time>=openT(r)&&P.time<cutT){chute.visible=true;chute.scale.set(1,.08,1);chute.rotation.set(0,0,0);chute.position.set(x.x-4,-.1+.1*Math.sin(t*2+1),x.z+1)}}
-  const local=new THREE.Vector3(...x.ctl).applyQuaternion(rocket.quaternion.clone().invert()).normalize();
-  finMeshes.forEach(m=>{const a=m.rotation.y,d=local.x*Math.cos(a)-local.z*Math.sin(a);m.rotation.x=(d||0)*x.defl*Math.PI/180*2});
+  // fins deflect with the stick straight away (drawn larger than real so you can see it)
+  let cur=[0,0,0];for(const c of cmds){if(c[0]>t)break;cur=c}
+  const stickOn=fins.value==='manual'&&(cur[1]||cur[2]);
+  const local=stickOn?new THREE.Vector3().crossVectors(new THREE.Vector3(...x.u),new THREE.Vector3(cur[1],0,cur[2])):new THREE.Vector3(...x.ctl);
+  local.applyQuaternion(rocket.quaternion.clone().invert()).normalize();
+  const amp=stickOn?.45*Math.min(1,Math.hypot(cur[1],cur[2])):x.defl*Math.PI/60;
+  finMeshes.forEach(m=>{const a=m.rotation.y,d=local.x*Math.cos(a)-local.z*Math.sin(a);m.rotation.x=(d||0)*amp});
   drops.forEach(d=>{const gone=t>d.at;d.own.forEach(m=>m.visible=!gone);d.copy.visible=gone;if(!gone)return;
     const q=at(d.at),age=t-d.at;d.copy.position.set(q.x+age*1.5,Math.max(.3,q.h+2+q.v*age-4.9*age*age),q.z);d.copy.rotation.z=age*2});
   flame.visible=x.F>0;flame.scale.y=.7+Math.min(1,x.F/20)+.2*Math.sin(t*60);flame.position.y=-2-.8*flame.scale.y;
@@ -430,7 +446,7 @@ addEventListener('error',e=>toast('App error: '+e.message));
 graphs=(r,u)=>{
   base(r,u);if(!r)return;stop();t=0;cutT=Infinity,cmds=[];cut.disabled=true;
   airLabels(u);wrap5.firstChild.textContent=`Rocket explodes if it hits faster than (${u.v[1]})`;inp5.value=+(limit*u.v[0]).toFixed(0);
-  cap.textContent=`Wind speed for animation (${u.v[1]}), version 32`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
+  cap.textContent=`Wind speed for animation (${u.v[1]}), version 33`;inp.value=+(wind*u.v[0]).toFixed(1);$('fly').hidden=false;
   const ok=flies(r)&&setup();btn.disabled=$('restart').disabled=!ok;
   if(renderer)renderer.domElement.hidden=!ok;
   gauge.hidden=!ok;
